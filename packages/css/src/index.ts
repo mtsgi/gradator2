@@ -1,5 +1,9 @@
 import { GRADATOR_CORE_VERSION, type GradientKind, getCorePackageInfo } from '@gradator/core';
 
+export * from './function-name.ts';
+export * from './serialize-result.ts';
+export * from './serialize.ts';
+
 export const GRADATOR_CSS_VERSION = '0.1.0';
 
 export interface CssPackageInfo {
@@ -17,8 +21,4 @@ export function getCssPackageInfo(): CssPackageInfo {
     coreVersion: GRADATOR_CORE_VERSION,
     supportedKinds: coreInfo.supportedKinds,
   };
-}
-
-export function formatGradientFunctionName(kind: GradientKind, repeating = false): string {
-  return repeating ? `repeating-${kind}-gradient` : `${kind}-gradient`;
 }

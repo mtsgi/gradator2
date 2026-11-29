@@ -140,6 +140,24 @@ interface ConicGradient extends GradientBase<ConicGradientStop> {
 - **単位・精度保持と初期モデル前提**: 角度正規化は元の `AngleUnit` を保持したまま `[0, 1周)` へ折り返し（`conic` の stop position は折り返さない）、すでに正規範囲内にある微小値の精度を損ないません。色チャンネルのクランプ（`srgb` / `hsl`）や必須 `ColorStop` 数（2 件以上）は Gradator 初期データモデルの対応範囲に基づく仕様です。
 - **事前診断と error / warning 分離**: 正規化前の診断結果（`UNNORMALIZED_ANGLE` / `COLOR_CHANNEL_OUT_OF_RANGE` / `UNORDERED_STOPS` 等）が必要な場合は `normalizeGradient()` より前に `validateGradient()` を呼び出します。`NaN` / `±Infinity`・負の radial 半径・不正構造などの正規化不能値は `normalizeGradient()` で変更せず残し、`validateGradient()` で確実に `error` として検出します。`DEGENERATE_REPEATING_INTERVAL` は先頭・末尾の省略位置補完および中間 `ColorStop` / `ColorHint` を含む CSS Fixup を考慮し、静的に確定できる場合のみ `warning` を返します。
 
+## CSS Gradient Serializer API
+
+`@gradator/css` の Serializer は、`@gradator/core` のモデル型と `validateGradient()` を再利用する純粋・非破壊関数として提供します（Vue / DOM / 外部ランタイム依存なし）。
+
+- `serializeGradient(gradient, options?)`: 全 6 種（`linear` / `radial` / `conic` × `repeating`）の CSS Gradient 関数文字列を生成します。
+- `serializeDeclaration(gradient, options?)`: CSS 宣言文字列（既定: `background-image: <gradient>;`）を生成します。
+
+設計方針:
+
+- **例外非送出の統一 Result 型とバリデーション連携**: 常に `validateGradient()` を実行し、`{ ok: true, css, warnings } | { ok: false, errors, warnings }` を返します。`error` がある場合は失敗、`warning` のみの場合は `warnings` を保持したまま生成を続行します。不正なオプションも `INVALID_SERIALIZE_OPTION` として `errors` へ構造化します。
+- **`normalizeGradient()` との責務分離**: Serializer 内部では正規化を行わず、入力モデルの角度・色・stop 順序・位置・単位を暗黙変更しません。正規化は呼び出し側が事前に `normalizeGradient()` を実行するパイプラインで制御します。
+- **CSS 仕様準拠の出力とデフォルト精度保持**:
+  - 色は CSS Color 4 モダン構文（`rgb(r g b / a)` / `hsl(h s% l% / a)`）を既定とし、`colorFormat: 'legacy'` でカンマ構文（`rgba` / `hsla`）も選択できます。
+  - ジオメトリはモデル上で `undefined` の項目のみ省略し、明示された値は CSS デフォルトと同値でも出力します。`GradientPosition` で片軸でも `edge-offset` を含む場合は CSS Values 4 `<position>` 準拠の 4 値構文へ変換します。
+  - 数値は既定で丸めを行わず（`precision: null`）、微小な stop 位置差・繰り返し周期・`alpha` の精度を保持します（指数表記なし、`-0` は `0`、単位は常に保持）。`precision`（非負の安全な整数）を明示指定した場合のみ丸めを行い、CSS の意味や描画結果が変化し得ることを明示仕様とします。
+  - `serializeDeclaration()` の `property` 検証は安全な ASCII プロパティ名・カスタムプロパティ（`--*`）の部分集合を対象とし、プロパティの実在や `<gradient>` 値との適合性までは保証しません。
+- **意味的な round-trip 互換性**: 完全な lossless 再現ではなく意味的に正しい CSS 生成を優先し、将来の CSS Parser との意味的 round-trip 互換性を目標とします（明示的な `precision` 丸めや 4 値 `<position>` 変換による元のモデルとの構造的完全一致は保証しません）。
+
 ## 設計原則
 
 1. コアロジックはフレームワーク非依存にする。
