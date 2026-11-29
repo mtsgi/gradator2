@@ -56,11 +56,17 @@ export type GradientByKind<TKind extends GradientKind> = TKind extends 'linear'
 
 export interface SetLinearGradientKindOptions {
   readonly direction?: LinearDirection | undefined;
+  readonly shape?: never;
+  readonly size?: never;
+  readonly position?: never;
+  readonly angle?: never;
   readonly incompatibleStopPosition?: LinearRadialIncompatibleStopStrategy;
 }
 
 export interface SetRadialGradientKindBaseOptions {
+  readonly direction?: never;
   readonly position?: GradientPosition | undefined;
+  readonly angle?: never;
   readonly incompatibleStopPosition?: LinearRadialIncompatibleStopStrategy;
 }
 
@@ -85,21 +91,38 @@ export type SetRadialGradientKindOptions =
   | SetUnspecifiedShapeRadialGradientKindOptions;
 
 export interface SetConicGradientKindOptions {
+  readonly direction?: never;
+  readonly shape?: never;
+  readonly size?: never;
   readonly angle?: Angle | undefined;
   readonly position?: GradientPosition | undefined;
   readonly incompatibleStopPosition?: ConicIncompatibleStopStrategy;
 }
 
 export interface SetSharedGradientKindOptions {
+  readonly direction?: never;
+  readonly shape?: never;
+  readonly size?: never;
+  readonly position?: never;
+  readonly angle?: never;
   readonly incompatibleStopPosition?: ConicIncompatibleStopStrategy;
 }
 
 export interface SetLinearRadialSharedGradientKindOptions {
+  readonly direction?: never;
+  readonly shape?: never;
+  readonly size?: never;
+  readonly position?: never;
+  readonly angle?: never;
   readonly incompatibleStopPosition?: LinearRadialIncompatibleStopStrategy;
 }
 
 export interface SetRadialConicSharedGradientKindOptions {
+  readonly direction?: never;
+  readonly shape?: never;
+  readonly size?: never;
   readonly position?: GradientPosition | undefined;
+  readonly angle?: never;
   readonly incompatibleStopPosition?: ConicIncompatibleStopStrategy;
 }
 
@@ -123,12 +146,14 @@ type AnySetGradientKindOptions =
   | SetLinearGradientKindOptions
   | SetRadialGradientKindOptions
   | SetConicGradientKindOptions
+  | SetLinearRadialSharedGradientKindOptions
+  | SetRadialConicSharedGradientKindOptions
   | SetSharedGradientKindOptions;
 
 function angleToRelativePercentage(angleValue: Angle): Percentage {
   switch (angleValue.unit) {
     case 'deg':
-      return percentage((angleValue.value * 100) / 360);
+      return percentage((angleValue.value / 360) * 100);
     case 'grad':
       return percentage(angleValue.value / 4);
     case 'turn':

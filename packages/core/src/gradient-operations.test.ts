@@ -555,9 +555,38 @@ describe('gradient-operations', () => {
       expect(droppedStops[0]).toBe(pctStop);
       expect('position' in droppedStops[1]).toBe(false);
       expect(droppedStops[6]).toBe(autoStop);
+
+      // Extreme finite deg values must not overflow intermediate multiplication
+      const extremeConic = createConicGradient({
+        id: 'conic-extreme-deg',
+        stops: [
+          createColorStop({
+            id: 'max-deg',
+            color: srgb(255, 0, 0),
+            position: angle(Number.MAX_VALUE, 'deg'),
+          }),
+          createColorHint({
+            id: 'neg-max-deg-hint',
+            position: angle(-Number.MAX_VALUE, 'deg'),
+          }),
+        ],
+      });
+      const convertedExtreme = expectSuccess(
+        setGradientKind(extremeConic, 'linear', {
+          incompatibleStopPosition: 'convert-angle',
+        }),
+      );
+      expect(convertedExtreme.stops[0].position).toEqual(
+        percentage((Number.MAX_VALUE / 360) * 100),
+      );
+      expect(Number.isFinite(convertedExtreme.stops[0].position?.value)).toBe(true);
+      expect(convertedExtreme.stops[1].position).toEqual(
+        percentage((-Number.MAX_VALUE / 360) * 100),
+      );
+      expect(Number.isFinite(convertedExtreme.stops[1].position?.value)).toBe(true);
     });
 
-    it('verifies compile-time return types and option constraints across literals, branches, and unions', () => {
+    it('verifies compile-time return types and option constraints across literals, variables, branches, and unions', () => {
       const constLinear = {
         kind: 'linear',
         id: 'const-lin',
@@ -617,8 +646,16 @@ describe('gradient-operations', () => {
         anyGradient: Gradient,
         radialUnion: RadialGradient,
         dynamicKind: GradientKind,
+        linearOrRadialKind: 'linear' | 'radial',
+        radialOrConicKind: 'radial' | 'conic',
+        linearOrConicKind: 'linear' | 'conic',
         radialOptions: SetRadialGradientKindOptions,
       ) => {
+        const sharedPos = gradientPosition(horizontalKeyword('center'), verticalKeyword('center'));
+        const linearDir = linearAngleDirection(angle(45, 'deg'));
+        const conicAngle = angle(90, 'deg');
+        const extentSize = radialExtentSize('closest-side');
+
         expectTypeOf(setRepeating(anyGradient, true)).toEqualTypeOf<
           GradientOperationResult<Gradient>
         >();
@@ -647,10 +684,28 @@ describe('gradient-operations', () => {
         expectTypeOf(setGradientKind(anyGradient, 'conic')).toEqualTypeOf<
           GradientOperationResult<ConicGradient>
         >();
-        expectTypeOf(
-          setGradientKind(anyGradient, dynamicKind, { incompatibleStopPosition: 'drop' }),
-        ).toEqualTypeOf<GradientOperationResult<Gradient>>();
 
+        const sharedDropOptions = { incompatibleStopPosition: 'drop' as const };
+        const linearRadialConvertOptions = { incompatibleStopPosition: 'convert-angle' as const };
+        const radialConicSharedOptions = {
+          position: sharedPos,
+          incompatibleStopPosition: 'drop' as const,
+        };
+
+        expectTypeOf(setGradientKind(anyGradient, dynamicKind, sharedDropOptions)).toEqualTypeOf<
+          GradientOperationResult<Gradient>
+        >();
+        expectTypeOf(
+          setGradientKind(anyGradient, linearOrRadialKind, linearRadialConvertOptions),
+        ).toEqualTypeOf<GradientOperationResult<LinearGradient | RadialGradient>>();
+        expectTypeOf(
+          setGradientKind(anyGradient, radialOrConicKind, radialConicSharedOptions),
+        ).toEqualTypeOf<GradientOperationResult<RadialGradient | ConicGradient>>();
+        expectTypeOf(
+          setGradientKind(anyGradient, linearOrConicKind, sharedDropOptions),
+        ).toEqualTypeOf<GradientOperationResult<LinearGradient | ConicGradient>>();
+
+        // Object literal errors
         // @ts-expect-error circle radial options cannot accept ellipse radii size
         setGradientKind(constLinear, 'radial', {
           shape: 'circle',
@@ -673,18 +728,99 @@ describe('gradient-operations', () => {
 
         setGradientKind(constLinear, 'conic', {
           // @ts-expect-error conic options do not accept linear direction
-          direction: linearAngleDirection(angle(45, 'deg')),
+          direction: linearDir,
         });
 
         setGradientKind(anyGradient, dynamicKind, {
           // @ts-expect-error dynamic GradientKind union does not accept kind-specific direction
-          direction: linearAngleDirection(angle(45, 'deg')),
+          direction: linearDir,
         });
 
         setGradientKind(anyGradient, dynamicKind, {
           // @ts-expect-error dynamic GradientKind union does not support convert-angle (may be conic)
           incompatibleStopPosition: 'convert-angle',
         });
+
+        // Variable-based errors: `never` properties must reject inapplicable geometry even via typed variables
+        const withDirection = { direction: linearDir };
+        const withShape = { shape: 'circle' as const };
+        const withSize = { size: extentSize };
+        const withPosition = { position: sharedPos };
+        const withAngle = { angle: conicAngle };
+        const withCircleAndDirection = { shape: 'circle' as const, direction: linearDir };
+        const withEllipseAndAngle = { shape: 'ellipse' as const, angle: conicAngle };
+
+        // linear rejects shape, size, position, angle via variables
+        // @ts-expect-error linear options forbid shape via variable
+        setGradientKind(anyGradient, 'linear', withShape);
+        // @ts-expect-error linear options forbid size via variable
+        setGradientKind(anyGradient, 'linear', withSize);
+        // @ts-expect-error linear options forbid position via variable
+        setGradientKind(anyGradient, 'linear', withPosition);
+        // @ts-expect-error linear options forbid angle via variable
+        setGradientKind(anyGradient, 'linear', withAngle);
+
+        // radial rejects direction and angle via variables across all branches
+        // @ts-expect-error radial options forbid direction via variable
+        setGradientKind(anyGradient, 'radial', withDirection);
+        // @ts-expect-error radial options forbid angle via variable
+        setGradientKind(anyGradient, 'radial', withAngle);
+        // @ts-expect-error circle radial options forbid direction via variable
+        setGradientKind(anyGradient, 'radial', withCircleAndDirection);
+        // @ts-expect-error ellipse radial options forbid angle via variable
+        setGradientKind(anyGradient, 'radial', withEllipseAndAngle);
+
+        // conic rejects direction, shape, size via variables
+        // @ts-expect-error conic options forbid direction via variable
+        setGradientKind(anyGradient, 'conic', withDirection);
+        // @ts-expect-error conic options forbid shape via variable
+        setGradientKind(anyGradient, 'conic', withShape);
+        // @ts-expect-error conic options forbid size via variable
+        setGradientKind(anyGradient, 'conic', withSize);
+
+        // linear | radial union rejects all geometry properties via variables
+        // @ts-expect-error linear|radial union forbids direction via variable
+        setGradientKind(anyGradient, linearOrRadialKind, withDirection);
+        // @ts-expect-error linear|radial union forbids shape via variable
+        setGradientKind(anyGradient, linearOrRadialKind, withShape);
+        // @ts-expect-error linear|radial union forbids size via variable
+        setGradientKind(anyGradient, linearOrRadialKind, withSize);
+        // @ts-expect-error linear|radial union forbids position via variable
+        setGradientKind(anyGradient, linearOrRadialKind, withPosition);
+        // @ts-expect-error linear|radial union forbids angle via variable
+        setGradientKind(anyGradient, linearOrRadialKind, withAngle);
+
+        // radial | conic union allows position but rejects direction, shape, size, angle, and convert-angle via variables
+        // @ts-expect-error radial|conic union forbids direction via variable
+        setGradientKind(anyGradient, radialOrConicKind, withDirection);
+        // @ts-expect-error radial|conic union forbids shape via variable
+        setGradientKind(anyGradient, radialOrConicKind, withShape);
+        // @ts-expect-error radial|conic union forbids size via variable
+        setGradientKind(anyGradient, radialOrConicKind, withSize);
+        // @ts-expect-error radial|conic union forbids angle via variable
+        setGradientKind(anyGradient, radialOrConicKind, withAngle);
+        // @ts-expect-error radial|conic union forbids convert-angle via variable
+        setGradientKind(anyGradient, radialOrConicKind, linearRadialConvertOptions);
+
+        // linear | conic union and full GradientKind union reject all geometry properties via variables
+        // @ts-expect-error linear|conic union forbids direction via variable
+        setGradientKind(anyGradient, linearOrConicKind, withDirection);
+        // @ts-expect-error linear|conic union forbids position via variable
+        setGradientKind(anyGradient, linearOrConicKind, withPosition);
+        // @ts-expect-error linear|conic union forbids angle via variable
+        setGradientKind(anyGradient, linearOrConicKind, withAngle);
+        // @ts-expect-error GradientKind union forbids direction via variable
+        setGradientKind(anyGradient, dynamicKind, withDirection);
+        // @ts-expect-error GradientKind union forbids shape via variable
+        setGradientKind(anyGradient, dynamicKind, withShape);
+        // @ts-expect-error GradientKind union forbids size via variable
+        setGradientKind(anyGradient, dynamicKind, withSize);
+        // @ts-expect-error GradientKind union forbids position via variable
+        setGradientKind(anyGradient, dynamicKind, withPosition);
+        // @ts-expect-error GradientKind union forbids angle via variable
+        setGradientKind(anyGradient, dynamicKind, withAngle);
+        // @ts-expect-error GradientKind union forbids convert-angle via variable
+        setGradientKind(anyGradient, dynamicKind, linearRadialConvertOptions);
       };
 
       expect(typeof verifyUnionAndErrorTypes).toBe('function');
