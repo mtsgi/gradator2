@@ -4,6 +4,10 @@ import {
   GRADATOR_CORE_VERSION,
   GRADIENT_KINDS,
   GRADIENT_OPERATION_ERROR_CODES,
+  GRADIENT_VALIDATION_CODES,
+  GRADIENT_VALIDATION_ERROR_CODES,
+  GRADIENT_VALIDATION_SEVERITIES,
+  GRADIENT_VALIDATION_WARNING_CODES,
   addStop,
   angle,
   createColorHint,
@@ -18,10 +22,14 @@ import {
   hsl,
   isGradientOperationFailure,
   isGradientOperationSuccess,
+  isGradientValidationError,
+  isGradientValidationWarning,
   isLinearGradient,
+  isValidGradient,
   length,
   linearAngleDirection,
   moveStop,
+  normalizeGradient,
   percentage,
   radialExtentSize,
   removeStop,
@@ -29,8 +37,10 @@ import {
   setRepeating,
   srgb,
   updateStop,
+  validateGradient,
   verticalKeyword,
   type Gradient,
+  type GradientOperationResult,
 } from './index.ts';
 
 describe('@gradator/core', () => {
@@ -79,15 +89,15 @@ describe('@gradator/core', () => {
     expect(conic.kind).toBe('conic');
   });
 
-  it('re-exports gradient editing operations and excludes internal helpers from public exports', () => {
+  it('re-exports gradient editing, normalization, and validation APIs and excludes internal helpers from public exports', () => {
     const unwrap = <TGradient extends Gradient>(
-      result: ReturnType<typeof setRepeating<TGradient>>,
+      result: GradientOperationResult<TGradient>,
     ): TGradient => {
       expect(isGradientOperationSuccess(result)).toBe(true);
       if (!result.ok) {
         throw new Error(result.error.message);
       }
-      return result.gradient as unknown as TGradient;
+      return result.gradient;
     };
 
     const base = createLinearGradient({
@@ -106,21 +116,44 @@ describe('@gradator/core', () => {
     const step4 = unwrap(moveStop(step3, 's1-copy', 2));
     const step5 = unwrap(removeStop(step4, 's2'));
     const step6 = unwrap(setRepeating(step5, true));
-    const step7 = unwrap(setGradientKind(step6, 'conic', { angle: angle(90, 'deg') }));
+    const step7 = unwrap(setGradientKind(step6, 'conic', { angle: angle(450, 'deg') }));
 
     expect(step7.kind).toBe('conic');
     expect(step7.repeating).toBe(true);
     expect(step7.stops.map((stop) => stop.id)).toEqual(['s1', 's1-copy']);
 
+    const preValidation = validateGradient(step7);
+    expect(preValidation.valid).toBe(true);
+    expect(preValidation.warnings.some(isGradientValidationWarning)).toBe(true);
+
+    const normalized = normalizeGradient(step7);
+    expect(normalized.angle).toEqual(angle(90, 'deg'));
+    expect(isValidGradient(normalized)).toBe(true);
+    expect(validateGradient(normalized).issues).toEqual([]);
+
+    const invalidValidation = validateGradient(base);
+    expect(invalidValidation.valid).toBe(false);
+    expect(invalidValidation.errors.every(isGradientValidationError)).toBe(true);
+    expect(GRADIENT_VALIDATION_SEVERITIES).toEqual(['error', 'warning']);
+    expect(GRADIENT_VALIDATION_ERROR_CODES).toContain('INSUFFICIENT_COLOR_STOPS');
+    expect(GRADIENT_VALIDATION_WARNING_CODES).toContain('UNNORMALIZED_ANGLE');
+    expect(GRADIENT_VALIDATION_CODES.length).toBe(
+      GRADIENT_VALIDATION_ERROR_CODES.length + GRADIENT_VALIDATION_WARNING_CODES.length,
+    );
+
     const failed = removeStop(base, 'non-existent');
     expect(isGradientOperationFailure(failed)).toBe(true);
     expect(GRADIENT_OPERATION_ERROR_CODES).toContain('STOP_NOT_FOUND');
 
-    // Internal Result creation and comparison helpers must not be exposed publicly
+    // Internal helpers must not be exposed publicly
     expect('createOperationSuccess' in core).toBe(false);
     expect('createOperationFailure' in core).toBe(false);
     expect('createNoopSuccess' in core).toBe(false);
     expect('isSameColor' in core).toBe(false);
     expect('rebuildGradientWithStops' in core).toBe(false);
+    expect('wrapPeriodic' in core).toBe(false);
+    expect('compareComparablePositionsConservative' in core).toBe(false);
+    expect('provePositionLessThanOrEqual' in core).toBe(false);
+    expect('canSafelyApplySortedSegment' in core).toBe(false);
   });
 });
