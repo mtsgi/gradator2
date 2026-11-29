@@ -1,5 +1,5 @@
 import { isColorSpace } from './color.ts';
-import { isGradientKind, type Gradient, type GradientKind } from './gradient.ts';
+import { isGradientKind, type GradientKind } from './gradient.ts';
 import {
   compareComparablePositionsConservative,
   getAnglePeriod,
@@ -935,6 +935,6 @@ export function validateGradient(gradient: unknown): GradientValidationResult {
   return buildResult(collector);
 }
 
-export function isValidGradient(gradient: unknown): gradient is Gradient {
+export function isValidGradient(gradient: unknown): boolean {
   return validateGradient(gradient).valid;
 }

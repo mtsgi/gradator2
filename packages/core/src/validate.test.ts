@@ -10,6 +10,7 @@ import {
   linearSideOrCornerDirection,
   radialExtentSize,
   type Gradient,
+  type LinearGradient,
 } from './gradient.ts';
 import { normalizeGradient } from './normalize.ts';
 import {
@@ -25,7 +26,7 @@ import { angle, length, percentage } from './units.ts';
 import { isValidGradient, validateGradient } from './validate.ts';
 
 describe('validateGradient', () => {
-  describe('valid gradients and type guard', () => {
+  describe('valid gradients and boolean helper', () => {
     it('accepts valid linear, radial (all 3 shape variants), and conic gradients with zero issues', () => {
       const linear = createLinearGradient({
         id: 'lin-valid',
@@ -90,15 +91,31 @@ describe('validateGradient', () => {
         expect(isValidGradient(candidate)).toBe(true);
       }
 
-      const unknownInput: unknown = linear;
-      const narrowedId = (() => {
-        if (isValidGradient(unknownInput)) {
-          expectTypeOf(unknownInput).toEqualTypeOf<Gradient>();
-          return unknownInput.id;
+      // isValidGradient returns boolean (not a type guard) so false branch does NOT narrow Gradient to never
+      expectTypeOf(isValidGradient).toEqualTypeOf<(gradient: unknown) => boolean>();
+      const invalidLinear: LinearGradient = createLinearGradient({
+        id: 'lin-one-stop',
+        stops: [createColorStop({ id: 'only', color: srgb(255, 0, 0) })],
+      });
+      const asGradient = (g: Gradient): Gradient => g;
+      const invalidUnion = asGradient(invalidLinear);
+      const falseBranchId = (() => {
+        if (!isValidGradient(invalidLinear)) {
+          expectTypeOf(invalidLinear).toEqualTypeOf<LinearGradient>();
+          return invalidLinear.id;
         }
         return undefined;
       })();
-      expect(narrowedId).toBe('lin-valid');
+      expect(falseBranchId).toBe('lin-one-stop');
+
+      const falseUnionKind = (() => {
+        if (!isValidGradient(invalidUnion)) {
+          expectTypeOf(invalidUnion).toEqualTypeOf<Gradient>();
+          return invalidUnion.kind;
+        }
+        return undefined;
+      })();
+      expect(falseUnionKind).toBe('linear');
     });
 
     it('does not warn on valid CSS patterns: mixed units, out-of-0..100% stops, hard stops, -0, and repeating radial with explicit size', () => {

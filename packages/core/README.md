@@ -140,7 +140,7 @@ UI 非依存・フレームワーク非依存・非破壊的な純粋関数と�
 ### `validateGradient(gradient)` / `isValidGradient(gradient)`
 
 - `validateGradient(gradient: unknown): GradientValidationResult` は将来の JSON インポートや CSS パーサーからも安全に利用できるよう `unknown` を受け取り、`null`・プリミティブ・疎配列・不正なネスト構造に対しても例外を投げず、`{ valid, issues, errors, warnings }` を返します（`valid` は `errors.length === 0`）。
-- `isValidGradient(gradient: unknown): gradient is Gradient` は構造全体の妥当性を検証し、`Gradient` 型の全不変条件を満たす場合のみ `true` を返す型ガードです。
+- `isValidGradient(gradient: unknown): boolean` は `validateGradient(gradient).valid` を返す真偽値ヘルパーです（構造上 `Gradient` 型を満たしていても必須 stop 数不足や負の radial 半径等でバリデーション失敗となり得るため、false 側の型絞り込みが不健全にならないよう型ガードではなく `boolean` を返します）。
 - 各 Issue（`GradientValidationIssue = GradientValidationError | GradientValidationWarning`）は `severity`（`'error' | 'warning'`）・`code`・`message`・`path`（例: `'stops[1].position'`, `'size.radius'`）・任意の `stopId` / `index` を保持します。型ガード `isGradientValidationError` / `isGradientValidationWarning` および定数 `GRADIENT_VALIDATION_SEVERITIES` / `GRADIENT_VALIDATION_ERROR_CODES` / `GRADIENT_VALIDATION_WARNING_CODES` / `GRADIENT_VALIDATION_CODES` を提供します。
 - **`error`（`valid: false`）**:
   - 構造・ID: `INVALID_GRADIENT`, `INVALID_GRADIENT_ID`, `INVALID_GRADIENT_KIND`, `INVALID_REPEATING`, `INVALID_STOPS`, `INVALID_STOP_ID`, `DUPLICATE_STOP_ID`, `INVALID_STOP_KIND`

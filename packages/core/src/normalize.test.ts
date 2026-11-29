@@ -637,6 +637,162 @@ describe('normalizeGradient', () => {
       expect(normalizeGradient(null as unknown as Gradient)).toBeNull();
     });
 
+    it('preserves reference identity and idempotency without reallocating when runtime-invalid NaN appears directly in stops or geometry fields', () => {
+      const validStop = createColorStop({
+        id: 'valid',
+        color: srgb(0, 0, 255),
+        position: percentage(100),
+      });
+
+      const nanCases: readonly Gradient[] = [
+        // NaN directly as a stop element & as stop.color / stop.position / hint.position
+        {
+          kind: 'linear',
+          id: 'nan-stop-elem',
+          repeating: false,
+          stops: [
+            Number.NaN as unknown as LinearGradient['stops'][number],
+            {
+              kind: 'color',
+              id: 's-nan',
+              color: Number.NaN as unknown as ReturnType<typeof srgb>,
+              position: Number.NaN as unknown as ReturnType<typeof percentage>,
+            },
+            {
+              kind: 'hint',
+              id: 'h-nan',
+              position: Number.NaN as unknown as ReturnType<typeof percentage>,
+            },
+            validStop,
+          ],
+        },
+        // NaN as linear stops array itself and as direction / direction.angle
+        {
+          kind: 'linear',
+          id: 'nan-linear-top',
+          repeating: false,
+          direction: Number.NaN as unknown as LinearGradient['direction'],
+          stops: Number.NaN as unknown as LinearGradient['stops'],
+        },
+        {
+          kind: 'linear',
+          id: 'nan-linear-dir-angle',
+          repeating: false,
+          direction: {
+            kind: 'angle',
+            angle: Number.NaN as unknown as ReturnType<typeof angle>,
+          },
+          stops: [validStop],
+        },
+        // NaN in radial size / size.radius / size.radii / position / position.x / position.y
+        {
+          kind: 'radial',
+          id: 'nan-radial-top',
+          repeating: false,
+          size: Number.NaN as unknown as RadialGradient['size'],
+          position: Number.NaN as unknown as RadialGradient['position'],
+          stops: [validStop],
+        },
+        {
+          kind: 'radial',
+          id: 'nan-radial-circle-radius',
+          repeating: false,
+          shape: 'circle',
+          size: {
+            kind: 'length',
+            radius: Number.NaN as unknown as ReturnType<typeof length>,
+          },
+          position: {
+            x: Number.NaN as unknown as NonNullable<RadialGradient['position']>['x'],
+            y: {
+              kind: 'value',
+              value: Number.NaN as unknown as ReturnType<typeof percentage>,
+            },
+          },
+          stops: [validStop],
+        },
+        {
+          kind: 'radial',
+          id: 'nan-radial-ellipse-radii',
+          repeating: false,
+          shape: 'ellipse',
+          size: {
+            kind: 'radii',
+            x: Number.NaN as unknown as ReturnType<typeof percentage>,
+            y: Number.NaN as unknown as ReturnType<typeof percentage>,
+          },
+          position: {
+            x: {
+              kind: 'edge-offset',
+              edge: 'left',
+              offset: Number.NaN as unknown as ReturnType<typeof percentage>,
+            },
+            y: {
+              kind: 'edge-offset',
+              edge: 'top',
+              offset: Number.NaN as unknown as ReturnType<typeof percentage>,
+            },
+          },
+          stops: [validStop],
+        },
+        // NaN in conic angle and position
+        {
+          kind: 'conic',
+          id: 'nan-conic',
+          repeating: false,
+          angle: Number.NaN as unknown as ConicGradient['angle'],
+          position: Number.NaN as unknown as ConicGradient['position'],
+          stops: [Number.NaN as unknown as ConicGradient['stops'][number]],
+        },
+      ];
+
+      for (const candidate of nanCases) {
+        expect(normalizeGradient(candidate)).toBe(candidate);
+        expect(normalizeGradient(candidate, { sortStops: true })).toBe(candidate);
+      }
+
+      // When a sibling field genuinely normalizes, NaN fields remain preserved, unchanged references stay shared, and result is strictly idempotent
+      const mixedLinear: LinearGradient = {
+        kind: 'linear',
+        id: 'nan-with-normalizable-sibling',
+        repeating: false,
+        direction: linearAngleDirection(angle(450, 'deg')),
+        stops: [
+          Number.NaN as unknown as LinearGradient['stops'][number],
+          {
+            kind: 'color',
+            id: 's-nan-pos',
+            color: srgb(300, 0, 0),
+            position: Number.NaN as unknown as ReturnType<typeof percentage>,
+          },
+          validStop,
+        ],
+      };
+
+      const normalized = expectIdempotent(mixedLinear);
+      expect(normalized).not.toBe(mixedLinear);
+      expect(normalized.direction).toEqual(linearAngleDirection(angle(90, 'deg')));
+      expect(Number.isNaN(normalized.stops[0] as unknown)).toBe(true);
+      expect(normalized.stops[1].kind === 'color' && normalized.stops[1].color).toEqual(
+        srgb(255, 0, 0),
+      );
+      expect(Number.isNaN(normalized.stops[1].position as unknown)).toBe(true);
+      expect(normalized.stops[2]).toBe(validStop);
+      expect(expectIdempotent(normalized, { sortStops: true })).toBe(normalized);
+
+      // Angle normalization only while stops array contains NaN shares the original stops reference
+      const linearAngleOnly: LinearGradient = {
+        kind: 'linear',
+        id: 'nan-stops-shared',
+        repeating: false,
+        direction: linearAngleDirection(angle(-90, 'deg')),
+        stops: [Number.NaN as unknown as LinearGradient['stops'][number], validStop],
+      };
+      const normalizedAngleOnly = expectIdempotent(linearAngleOnly);
+      expect(normalizedAngleOnly.direction).toEqual(linearAngleDirection(angle(270, 'deg')));
+      expect(normalizedAngleOnly.stops).toBe(linearAngleOnly.stops);
+    });
+
     it('preserves gradient variant types through GradientVariantOf without leaking literal tuple types', () => {
       const constLinear = {
         kind: 'linear',

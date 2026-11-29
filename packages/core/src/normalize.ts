@@ -124,7 +124,7 @@ function normalizeLinearDirection(
   }
   if (direction.kind === 'angle') {
     const nextAngle = normalizeAngleValue(direction.angle, wrapAngles);
-    if (nextAngle === direction.angle) {
+    if (Object.is(nextAngle, direction.angle)) {
       return direction;
     }
     return { ...direction, angle: nextAngle };
@@ -138,7 +138,7 @@ function normalizeRadialSize(size: RadialSize | undefined): RadialSize | undefin
   }
   if (size.kind === 'length') {
     const nextRadius = normalizeLengthZero(size.radius);
-    if (nextRadius === size.radius) {
+    if (Object.is(nextRadius, size.radius)) {
       return size;
     }
     return { ...size, radius: nextRadius };
@@ -146,7 +146,7 @@ function normalizeRadialSize(size: RadialSize | undefined): RadialSize | undefin
   if (size.kind === 'radii') {
     const nextX = normalizeLengthPercentageZero(size.x);
     const nextY = normalizeLengthPercentageZero(size.y);
-    if (nextX === size.x && nextY === size.y) {
+    if (Object.is(nextX, size.x) && Object.is(nextY, size.y)) {
       return size;
     }
     return { ...size, x: nextX, y: nextY };
@@ -160,14 +160,14 @@ function normalizeHorizontalPosition(position: HorizontalPosition): HorizontalPo
   }
   if (position.kind === 'value') {
     const nextValue = normalizeLengthPercentageZero(position.value);
-    if (nextValue === position.value) {
+    if (Object.is(nextValue, position.value)) {
       return position;
     }
     return { ...position, value: nextValue };
   }
   if (position.kind === 'edge-offset') {
     const nextOffset = normalizeLengthPercentageZero(position.offset);
-    if (nextOffset === position.offset) {
+    if (Object.is(nextOffset, position.offset)) {
       return position;
     }
     return { ...position, offset: nextOffset };
@@ -181,14 +181,14 @@ function normalizeVerticalPosition(position: VerticalPosition): VerticalPosition
   }
   if (position.kind === 'value') {
     const nextValue = normalizeLengthPercentageZero(position.value);
-    if (nextValue === position.value) {
+    if (Object.is(nextValue, position.value)) {
       return position;
     }
     return { ...position, value: nextValue };
   }
   if (position.kind === 'edge-offset') {
     const nextOffset = normalizeLengthPercentageZero(position.offset);
-    if (nextOffset === position.offset) {
+    if (Object.is(nextOffset, position.offset)) {
       return position;
     }
     return { ...position, offset: nextOffset };
@@ -204,7 +204,7 @@ function normalizeGradientPosition(
   }
   const nextX = normalizeHorizontalPosition(position.x);
   const nextY = normalizeVerticalPosition(position.y);
-  if (nextX === position.x && nextY === position.y) {
+  if (Object.is(nextX, position.x) && Object.is(nextY, position.y)) {
     return position;
   }
   return { ...position, x: nextX, y: nextY };
@@ -297,19 +297,19 @@ function normalizeSingleStop<TStop extends GradientStop>(stop: TStop, clampColor
     const nextColor = normalizeColor(stop.color, clampColors);
     const nextPosition =
       stop.position === undefined ? undefined : normalizeStopPositionZero(stop.position);
-    if (nextColor === stop.color && nextPosition === stop.position) {
+    if (Object.is(nextColor, stop.color) && Object.is(nextPosition, stop.position)) {
       return stop;
     }
     return {
       ...stop,
-      ...(nextColor === stop.color ? {} : { color: nextColor }),
-      ...(nextPosition === stop.position ? {} : { position: nextPosition }),
+      ...(Object.is(nextColor, stop.color) ? {} : { color: nextColor }),
+      ...(Object.is(nextPosition, stop.position) ? {} : { position: nextPosition }),
     } as TStop;
   }
   if (stop.kind === 'hint') {
     const nextPosition =
       stop.position === undefined ? stop.position : normalizeStopPositionZero(stop.position);
-    if (nextPosition === stop.position) {
+    if (Object.is(nextPosition, stop.position)) {
       return stop;
     }
     return { ...stop, position: nextPosition } as TStop;
@@ -370,7 +370,7 @@ function sortComparableStopSegments<TStop extends GradientStop>(
 
     let reordered = false;
     for (let offset = 0; offset < sorted.length; offset += 1) {
-      if (sorted[offset] !== segment[offset]) {
+      if (!Object.is(sorted[offset], segment[offset])) {
         reordered = true;
         break;
       }
@@ -419,7 +419,7 @@ function normalizeStops<TStop extends GradientStop>(
     }
     const stop = stops[i];
     const nextStop = normalizeSingleStop(stop, clampColors);
-    if (nextStop !== stop) {
+    if (!Object.is(nextStop, stop)) {
       if (normalizedArray === undefined) {
         normalizedArray = [];
         normalizedArray.length = stops.length;
@@ -457,13 +457,13 @@ export function normalizeGradient<TGradient extends Gradient>(
   if (gradient.kind === 'linear') {
     const nextDirection = normalizeLinearDirection(gradient.direction, shouldNormalizeAngles);
     const nextStops = normalizeStops('linear', gradient.stops, shouldClampColors, shouldSortStops);
-    if (nextDirection === gradient.direction && nextStops === gradient.stops) {
+    if (Object.is(nextDirection, gradient.direction) && Object.is(nextStops, gradient.stops)) {
       return gradient as unknown as GradientVariantOf<TGradient>;
     }
     return {
       ...gradient,
-      ...(nextDirection === gradient.direction ? {} : { direction: nextDirection }),
-      ...(nextStops === gradient.stops ? {} : { stops: nextStops }),
+      ...(Object.is(nextDirection, gradient.direction) ? {} : { direction: nextDirection }),
+      ...(Object.is(nextStops, gradient.stops) ? {} : { stops: nextStops }),
     } as unknown as GradientVariantOf<TGradient>;
   }
 
@@ -472,17 +472,17 @@ export function normalizeGradient<TGradient extends Gradient>(
     const nextPosition = normalizeGradientPosition(gradient.position);
     const nextStops = normalizeStops('radial', gradient.stops, shouldClampColors, shouldSortStops);
     if (
-      nextSize === gradient.size &&
-      nextPosition === gradient.position &&
-      nextStops === gradient.stops
+      Object.is(nextSize, gradient.size) &&
+      Object.is(nextPosition, gradient.position) &&
+      Object.is(nextStops, gradient.stops)
     ) {
       return gradient as unknown as GradientVariantOf<TGradient>;
     }
     return {
       ...gradient,
-      ...(nextSize === gradient.size ? {} : { size: nextSize }),
-      ...(nextPosition === gradient.position ? {} : { position: nextPosition }),
-      ...(nextStops === gradient.stops ? {} : { stops: nextStops }),
+      ...(Object.is(nextSize, gradient.size) ? {} : { size: nextSize }),
+      ...(Object.is(nextPosition, gradient.position) ? {} : { position: nextPosition }),
+      ...(Object.is(nextStops, gradient.stops) ? {} : { stops: nextStops }),
     } as unknown as GradientVariantOf<TGradient>;
   }
 
@@ -493,16 +493,16 @@ export function normalizeGradient<TGradient extends Gradient>(
   const nextPosition = normalizeGradientPosition(gradient.position);
   const nextStops = normalizeStops('conic', gradient.stops, shouldClampColors, shouldSortStops);
   if (
-    nextAngle === gradient.angle &&
-    nextPosition === gradient.position &&
-    nextStops === gradient.stops
+    Object.is(nextAngle, gradient.angle) &&
+    Object.is(nextPosition, gradient.position) &&
+    Object.is(nextStops, gradient.stops)
   ) {
     return gradient as unknown as GradientVariantOf<TGradient>;
   }
   return {
     ...gradient,
-    ...(nextAngle === gradient.angle ? {} : { angle: nextAngle }),
-    ...(nextPosition === gradient.position ? {} : { position: nextPosition }),
-    ...(nextStops === gradient.stops ? {} : { stops: nextStops }),
+    ...(Object.is(nextAngle, gradient.angle) ? {} : { angle: nextAngle }),
+    ...(Object.is(nextPosition, gradient.position) ? {} : { position: nextPosition }),
+    ...(Object.is(nextStops, gradient.stops) ? {} : { stops: nextStops }),
   } as unknown as GradientVariantOf<TGradient>;
 }

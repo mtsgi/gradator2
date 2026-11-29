@@ -132,7 +132,7 @@ interface ConicGradient extends GradientBase<ConicGradientStop> {
 
 - `normalizeGradient(gradient, options?)`: `Gradient` 本体を非破壊かつ冪等に正規化して返します（no-op 時は入力と同一参照 `===` を返却）。
 - `validateGradient(gradient: unknown)`: `unknown` 入力（将来の JSON インポートやパーサー出力を含む）に対し例外を投げず、`{ valid, issues, errors, warnings }` を返します。
-- `isValidGradient(gradient: unknown): gradient is Gradient`: 構造全体の妥当性を保証できる場合のみ `true` を返す型ガードです。
+- `isValidGradient(gradient: unknown): boolean`: `validateGradient(gradient).valid` を返す真偽値ヘルパーです（構造上 `Gradient` 型を満たす入力でもバリデーションに失敗し得るため、型ガードではなく `boolean` を返します）。
 
 設計方針:
 
