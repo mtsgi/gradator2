@@ -124,7 +124,21 @@ interface ConicGradient extends GradientBase<ConicGradientStop> {
 - **非破壊性と構造共有**: 入力モデルや `stops` 配列を破壊せず、変更対象外の stop やジオメトリのオブジェクト参照を共有します。正当な操作で構造化データの値に変化がない場合は入力と同一参照（`===`）を返します（CSS の意味的等価性や単位正規化は no-op 判定の対象外です）。
 - **決定論的 ID 管理と Undo / Redo 拡張性**: stop の複製でも新しい `id` の明示指定を必須とすることで決定論性を維持し、`result.ok && result.gradient !== current` による変更検出と合わせて将来のスナップショット方式・コマンド方式の Undo / Redo へ拡張しやすくしています。
 - **種別変更時の単位とジオメトリ**: `radial` ↔ `conic` 間のみ `position` を引き継ぎます。非互換な stop 位置単位（`Length` ↔ `Angle`）はデフォルトでエラーとし、オプションで `'drop'` または `'convert-angle'`（`linear` / `radial` 向けのみ、1 周 = `100%` の相対位置への換算であり見た目の完全な維持は保証しません）を明示選択できます。
-- **正規化・バリデーションとの責務分離**: 編集操作 API では操作上の構造的不変条件（ID 重複・インデックス範囲・パッチの妥当性・種別と位置単位/形状とサイズの整合性）のみを検証し、必須 stop 数・数値範囲・stop 順序や角度の正規化は後続の正規化・バリデーション API に委ねます。
+- **正規化・バリデーションとの責務分離**: 編集操作 API では操作上の構造的不変条件（ID 重複・インデックス範囲・パッチの妥当性・種別と位置単位/形状とサイズの整合性）のみを検証し、必須 stop 数・数値範囲・stop 順序や角度の正規化は正規化・バリデーション API に委ねます。
+
+## Gradient 正規化・バリデーション API
+
+`@gradator/core` の正規化・バリデーションは以下の純粋関数として提供します。
+
+- `normalizeGradient(gradient, options?)`: `Gradient` 本体を非破壊かつ冪等に正規化して返します（no-op 時は入力と同一参照 `===` を返却）。
+- `validateGradient(gradient: unknown)`: `unknown` 入力（将来の JSON インポートやパーサー出力を含む）に対し例外を投げず、`{ valid, issues, errors, warnings }` を返します。
+- `isValidGradient(gradient: unknown): boolean`: `validateGradient(gradient).valid` を返す真偽値ヘルパーです（構造上 `Gradient` 型を満たす入力でもバリデーションに失敗し得るため、型ガードではなく `boolean` を返します）。
+
+設計方針:
+
+- **CSS 意味保持と編集用ソートの分離**: CSS の Color Stop Fixup は配列を並べ替えず先行最大位置へ引き上げるため、`normalizeGradient()` の `sortStops` は既定値 `false` とします。`{ sortStops: true }` を明示した場合のみ編集目的の安定ソートを行い、省略 position・比較不能単位を跨がず、`ColorHint` の構文制約および元の隣接 `ColorStop` ペアを壊す並べ替えは実行しません（なお `sortStops: true` は CSS 描画意味の完全保持を保証しません）。
+- **単位・精度保持と初期モデル前提**: 角度正規化は元の `AngleUnit` を保持したまま `[0, 1周)` へ折り返し（`conic` の stop position は折り返さない）、すでに正規範囲内にある微小値の精度を損ないません。色チャンネルのクランプ（`srgb` / `hsl`）や必須 `ColorStop` 数（2 件以上）は Gradator 初期データモデルの対応範囲に基づく仕様です。
+- **事前診断と error / warning 分離**: 正規化前の診断結果（`UNNORMALIZED_ANGLE` / `COLOR_CHANNEL_OUT_OF_RANGE` / `UNORDERED_STOPS` 等）が必要な場合は `normalizeGradient()` より前に `validateGradient()` を呼び出します。`NaN` / `±Infinity`・負の radial 半径・不正構造などの正規化不能値は `normalizeGradient()` で変更せず残し、`validateGradient()` で確実に `error` として検出します。`DEGENERATE_REPEATING_INTERVAL` は先頭・末尾の省略位置補完および中間 `ColorStop` / `ColorHint` を含む CSS Fixup を考慮し、静的に確定できる場合のみ `warning` を返します。
 
 ## 設計原則
 

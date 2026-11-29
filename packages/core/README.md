@@ -119,6 +119,81 @@ if (added.ok) {
 }
 ```
 
+## 正規化・バリデーション API
+
+UI 非依存・フレームワーク非依存・非破壊的な純粋関数として、`normalizeGradient()` / `validateGradient()` / `isValidGradient()` を提供します。
+
+> **正規化前の診断結果が必要な場合**: `normalizeGradient()` は未正規化の角度や有限範囲外の Color チャンネルを正規化（および `sortStops: true` 指定時は stop 並べ替え）するため、正規化前の警告（`UNNORMALIZED_ANGLE` / `COLOR_CHANNEL_OUT_OF_RANGE` / `UNORDERED_STOPS` 等）を取得したい場合は、**事前に `validateGradient()` を呼び出してください**。
+
+### `normalizeGradient(gradient, options?)`
+
+`Gradient` 本体を直接返す純粋関数です（`GradientVariantOf<TGradient>`）。変更不要時は入力と同一参照（`===`）を返し、変更のないネストオブジェクトは参照を共有します。また冪等性（`normalizeGradient(normalized, opts) === normalized`）を保ちます。
+
+- **オプション (`NormalizeGradientOptions`)**:
+  - `normalizeAngles`（既定 `true`）: `LinearGradient.direction`（`kind: 'angle'`）および `ConicGradient.angle` のみ、元の単位（`deg` / `rad` / `grad` / `turn`）を保持したまま `[0, 1周)` へ折り返します。すでに正規範囲内にある正の微小値や正の剰余には周期を加算せず精度を維持します。なお `ConicGradient` の stop position（例: `0deg`, `360deg`, `405deg`）は折り返しません（`-0 → +0` のみ）。
+  - `clampColors`（既定 `true`）: **Gradator 初期データモデル（`srgb` / `hsl`）の対応範囲に基づく仕様**として、有限な `srgb` の `r`/`g`/`b` を `[0, 255]`・`alpha` を `[0, 1]` にクランプし、有限な `hsl` の `h` を `[0, 360)` に折り返し・`s`/`l` を `[0, 100]`・`alpha` を `[0, 1]` にクランプします。
+  - `sortStops`（既定 **`false`**）: **編集目的のオプトイン処理**です。CSS Images 仕様の Color Stop Fixup は配列を並べ替えず先行最大位置へ引き上げる挙動であり、比較可能な stop のみの並べ替えであっても CSS の意味や見た目が変化するため、デフォルトでは並べ替えを行いません。`{ sortStops: true }` を明示した場合のみ、同一比較グループに属する連続区間ごとに昇順で安定ソートします。
+    - 比較グループ: `conic` は全 `Angle` と `%`、`linear` / `radial` は `%`・絶対長（`px` / `cm` / `mm` / `in` / `pt` / `pc`）・同一の相対長単位（`rem` 同士など）。省略 position や比較不能な異種単位は跨ぎません。
+    - `ColorHint` の保護: ソートによって `ColorHint` の構文制約（先頭・末尾・連続でない）を破る場合、既存の不正な `ColorHint` 配置を隠してしまう場合、または `ColorHint` が元とは異なる `ColorStop` ペア間へ移動してしまう場合（ソート区間直前・直後に隣接する `ColorHint` の隣接 `ColorStop` が変わる場合を含む）は、その区間の並べ替えを行いません。なお `sortStops: true` は構文上の妥当性やペア保持に配慮するものの、CSS 描画意味の完全保持を保証するものではありません。
+- **`-0` 正規化と不正値の保持**: 全有限数値フィールドの `-0` を `+0` へ正規化します。一方、`NaN` / `±Infinity`・負の radial 半径・不正単位・不正構造・疎配列ホールなどの正規化不能な不正値は例外を投げずそのまま保持し、`validateGradient()` でエラー検出できるようにします。
+
+### `validateGradient(gradient)` / `isValidGradient(gradient)`
+
+- `validateGradient(gradient: unknown): GradientValidationResult` は将来の JSON インポートや CSS パーサーからも安全に利用できるよう `unknown` を受け取り、`null`・プリミティブ・疎配列・不正なネスト構造に対しても例外を投げず、`{ valid, issues, errors, warnings }` を返します（`valid` は `errors.length === 0`）。
+- `isValidGradient(gradient: unknown): boolean` は `validateGradient(gradient).valid` を返す真偽値ヘルパーです（構造上 `Gradient` 型を満たしていても必須 stop 数不足や負の radial 半径等でバリデーション失敗となり得るため、false 側の型絞り込みが不健全にならないよう型ガードではなく `boolean` を返します）。
+- 各 Issue（`GradientValidationIssue = GradientValidationError | GradientValidationWarning`）は `severity`（`'error' | 'warning'`）・`code`・`message`・`path`（例: `'stops[1].position'`, `'size.radius'`）・任意の `stopId` / `index` を保持します。型ガード `isGradientValidationError` / `isGradientValidationWarning` および定数 `GRADIENT_VALIDATION_SEVERITIES` / `GRADIENT_VALIDATION_ERROR_CODES` / `GRADIENT_VALIDATION_WARNING_CODES` / `GRADIENT_VALIDATION_CODES` を提供します。
+- **`error`（`valid: false`）**:
+  - 構造・ID: `INVALID_GRADIENT`, `INVALID_GRADIENT_ID`, `INVALID_GRADIENT_KIND`, `INVALID_REPEATING`, `INVALID_STOPS`, `INVALID_STOP_ID`, `DUPLICATE_STOP_ID`, `INVALID_STOP_KIND`
+  - 必須 stop 数（**Gradator 初期データモデルの対応範囲に基づく仕様**）: `INSUFFICIENT_COLOR_STOPS`（`ColorStop` 2 件未満、`ColorHint` は含めない）
+  - `ColorHint` 構文: `INVALID_COLOR_HINT_PLACEMENT`（先頭・末尾・連続配置）, `MISSING_COLOR_HINT_POSITION`
+  - 数値・単位・色: `NON_FINITE_VALUE`, `INVALID_UNIT`, `INCOMPATIBLE_STOP_POSITION`, `INVALID_COLOR`
+  - 種別固有ジオメトリ: `INVALID_DIRECTION`, `INVALID_POSITION`, `INVALID_RADIAL_SHAPE`, `INVALID_RADIAL_SIZE`, `INCOMPATIBLE_RADIAL_SIZE`, `NEGATIVE_RADIAL_SIZE`
+- **`warning`（`valid: true`）**:
+  - `UNORDERED_STOPS`: `ColorStop` 間の比較可能位置が先行の最大位置より小さい
+  - `UNNORMALIZED_ANGLE`: `LinearGradient.direction` の角度または `ConicGradient.angle` が `[0, 1周)` 外
+  - `COLOR_CHANNEL_OUT_OF_RANGE`: 有限な Color チャンネルが初期モデル範囲外（`srgb` `0..255`, `hsl.h` `[0, 360)`, `hsl.s`/`l` `0..100`, `alpha` `0..1`）
+  - `COLOR_HINT_OUT_OF_RANGE`: `ColorHint` が比較可能な前後 `ColorStop` の範囲外
+  - `DEGENERATE_REPEATING_INTERVAL`: `repeating: true` において先頭（`0%`）・末尾（`100%`）の省略位置補完および中間 `ColorStop` / `ColorHint` を含む CSS Color Stop Fixup 後の繰り返し周期幅が静的に `<= 0` と確定できる場合（混在単位や浮動小数点丸め・アンダーフロー等で静的に確定できない場合は警告しません）
+
+### 正規化・バリデーションの利用例
+
+```ts
+import {
+  angle,
+  createColorStop,
+  createLinearGradient,
+  isValidGradient,
+  linearAngleDirection,
+  normalizeGradient,
+  percentage,
+  srgb,
+  validateGradient,
+} from '@gradator/core';
+
+const raw = createLinearGradient({
+  id: 'grad-1',
+  direction: linearAngleDirection(angle(450, 'deg')),
+  stops: [
+    createColorStop({ id: 's1', color: srgb(300, 0, 0), position: percentage(80) }),
+    createColorStop({ id: 's2', color: srgb(0, 0, 255), position: percentage(20) }),
+  ],
+});
+
+// 正規化前の診断結果（UNNORMALIZED_ANGLE / COLOR_CHANNEL_OUT_OF_RANGE / UNORDERED_STOPS）
+const before = validateGradient(raw);
+
+// 既定の正規化（角度・色を正規化、stop 順序は CSS 意味保持のため維持）
+const normalized = normalizeGradient(raw);
+
+// 編集目的で stop 順序も昇順ソートしたい場合は sortStops: true を明示
+const sorted = normalizeGradient(raw, { sortStops: true });
+
+if (isValidGradient(sorted)) {
+  const after = validateGradient(sorted);
+  // after.valid === true, after.warnings.length === 0
+}
+```
+
 ## 現時点で対応していないCSS構文
 
 初期データモデルでは以下を対象外とし、将来の拡張Issueで検討します。
