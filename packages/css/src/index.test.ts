@@ -77,11 +77,16 @@ describe('@gradator/css', () => {
     expect(DEFAULT_DECLARATION_PROPERTY).toBe('background-image');
     expect(GRADIENT_SERIALIZE_OPTION_ERROR_CODE).toBe('INVALID_SERIALIZE_OPTION');
 
-    // Internal serializer helpers must not be exposed publicly
+    // Internal serializer helpers and test-only fixtures must not be exposed publicly
     expect('formatNumber' in css).toBe(false);
     expect('formatValidatedGradient' in css).toBe(false);
     expect('isValidCssPropertyName' in css).toBe(false);
     expect('resolveSerializeGradientOptions' in css).toBe(false);
     expect('resolveSerializeDeclarationOptions' in css).toBe(false);
+    expect('GRADIENT_FIXTURES' in css).toBe(false);
+    expect('LINEAR_GRADIENT_FIXTURES' in css).toBe(false);
+    expect('RADIAL_GRADIENT_FIXTURES' in css).toBe(false);
+    expect('CONIC_GRADIENT_FIXTURES' in css).toBe(false);
+    expect('PARSER_ROUND_TRIP_MODES' in css).toBe(false);
   });
 });

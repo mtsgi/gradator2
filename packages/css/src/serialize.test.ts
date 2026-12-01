@@ -54,6 +54,13 @@ function expectFailure(result: GradientSerializeResult): GradientSerializeFailur
   return result;
 }
 
+/**
+ * CSS Gradient Serializer の仕様網羅マトリクス・境界値・警告/正規化連携・
+ * 不正モデル・オプション固有検証を担当するユニットテスト。
+ *
+ * 将来の Parser でも再利用するクリーンな代表ケースの回帰テストは
+ * `packages/css/test/fixtures/` および `serialize-fixtures.test.ts` に分離しています。
+ */
 describe('serializeGradient', () => {
   describe('linear and repeating-linear gradients', () => {
     it('serializes linear-gradient and repeating-linear-gradient with omitted direction', () => {
