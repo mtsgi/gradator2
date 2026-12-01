@@ -157,6 +157,7 @@ interface ConicGradient extends GradientBase<ConicGradientStop> {
   - 数値は既定で丸めを行わず（`precision: null`）、微小な stop 位置差・繰り返し周期・`alpha` の精度を保持します（指数表記なし、`-0` は `0`、単位は常に保持）。`precision`（非負の安全な整数）を明示指定した場合のみ丸めを行い、CSS の意味や描画結果が変化し得ることを明示仕様とします。
   - `serializeDeclaration()` の `property` 検証は安全な ASCII プロパティ名・カスタムプロパティ（`--*`）の部分集合を対象とし、プロパティの実在や `<gradient>` 値との適合性までは保証しません。
 - **意味的な round-trip 互換性**: 完全な lossless 再現ではなく意味的に正しい CSS 生成を優先し、将来の CSS Parser との意味的 round-trip 互換性を目標とします（明示的な `precision` 丸めや 4 値 `<position>` 変換による元のモデルとの構造的完全一致は保証しません）。
+- **共通テストフィクスチャ（テスト専用・非公開）**: Serializer 回帰テスト・Playwright の `CSS.supports` テスト・将来の CSS Parser テストで再利用する代表ケース（全 6 種・error 0 / warning 0 のクリーンモデルと独立定義の期待 CSS）を `packages/css/test/fixtures/` に分離して管理します。各フィクスチャでは Serializer 固有の追加期待値（`legacy` 色形式・宣言出力）と共有基準 CSS（`canonicalCss`）を分離し、将来の Parser 向けに ID 除外の構造一致（`structural-without-ids`）と意味的 round-trip（`semantic-only`）を明示区別します（詳細は [`packages/css/test/fixtures/README.md`](../packages/css/test/fixtures/README.md) を参照）。
 
 ## 設計原則
 

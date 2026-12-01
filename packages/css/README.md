@@ -148,6 +148,18 @@ if (isGradientSerializeSuccess(declResult)) {
 }
 ```
 
+## テストフィクスチャ
+
+Serializer の回帰テストおよび将来の CSS Parser（Issue #12）で共有する代表テストフィクスチャを、テスト専用ディレクトリ `packages/css/test/fixtures/` に整備しています。
+
+- **非公開・本番バンドル非混入**: `src/index.ts` や `package.json` の `exports` からは公開せず、ユニットテスト（`src/serialize-fixtures.test.ts`）および Playwright E2E テスト（`apps/web/e2e/css-serializer.spec.ts`）からのみ参照します。
+- **対象ケース**: 全 6 種（`linear` / `radial` / `conic` × `repeating`）を網羅する 23 件のクリーンな代表ケース（`validateGradient()` で error 0・warning 0）。期待 CSS は Serializer の出力から自動生成せず独立定義しています。
+- **責務分離**: 網羅マトリクス・数値境界値・警告/正規化連携・不正モデル・オプション固有の検証は `src/serialize.test.ts` に分離しています。
+- **round-trip 区分**: 将来の Parser 向けに、ID を除いた構造一致を期待する `'structural-without-ids'` と、4 値 `<position>` 展開等により意味的等価性で検証する `'semantic-only'` を明示区別しています。
+- **非対応構文**: 現行データモデル未対応の double-position color stop（`red 20% 40%`）や `in oklch`、`calc()` 等は対象外です。
+
+詳細は [test/fixtures/README.md](./test/fixtures/README.md) を参照してください。
+
 ## 今後の予定
 
 - `parseGradient()` / `parseBackground()` の実装（後続 Issue）
