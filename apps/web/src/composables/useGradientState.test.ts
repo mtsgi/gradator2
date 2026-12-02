@@ -228,6 +228,115 @@ describe('useGradientState', () => {
     expect(commits).toHaveLength(5);
   });
 
+  it('prevents delayed live updates from reopening, committing, or canceling transactions while allowing the next operation on the same control', () => {
+    const commits: GradientCommitEvent[] = [];
+    const state = useGradientState({
+      onCommit: (event) => commits.push(event),
+    });
+
+    // 1. Operation A starts (stop-start color area)
+    const txA = state.setStopColor('stop-start', srgb(220, 40, 40, 1), {
+      commit: false,
+      operationKey: 'stop-color:stop-start:area',
+    });
+    if (!txA.ok || txA.transactionId === undefined) {
+      throw new Error('Expected txA id');
+    }
+
+    // 2. Operation B starts (stop-start position) -> flushes A and opens tx B
+    const txB = state.setStopPosition('stop-start', 35, {
+      commit: false,
+      operationKey: 'stop-position:stop-start',
+    });
+    if (!txB.ok || txB.transactionId === undefined) {
+      throw new Error('Expected txB id');
+    }
+    expect(commits).toHaveLength(1);
+    expect(state.activeTransaction.value).toEqual({
+      id: txB.transactionId,
+      operationKey: 'stop-position:stop-start',
+    });
+
+    // 3. Delayed live update from A arrives with txA.transactionId -> rejected, B stays active
+    const staleLiveDuringB = state.setStopColor('stop-start', srgb(0, 0, 0, 1), {
+      commit: false,
+      operationKey: 'stop-color:stop-start:area',
+      transactionId: txA.transactionId,
+    });
+    if (!staleLiveDuringB.ok) {
+      throw new Error('Expected stale live result to be ok no-op');
+    }
+    expect(staleLiveDuringB.transactionId).toBeUndefined();
+    expect(state.serializedCss.value).toContain('rgb(220 40 40) 35%');
+    expect(state.activeTransaction.value).toEqual({
+      id: txB.transactionId,
+      operationKey: 'stop-position:stop-start',
+    });
+    expect(commits).toHaveLength(1);
+
+    // Delayed commit / cancel from A must not touch B
+    expect(
+      state.commitPending({
+        operationKey: 'stop-color:stop-start:area',
+        transactionId: txA.transactionId,
+      }),
+    ).toBe(false);
+    expect(
+      state.cancelPending({
+        operationKey: 'stop-color:stop-start:area',
+        transactionId: txA.transactionId,
+      }),
+    ).toBe(false);
+    expect(state.hasPendingCommit.value).toBe(true);
+
+    // 4. Operation B commits cleanly
+    expect(
+      state.commitPending({
+        operationKey: 'stop-position:stop-start',
+        transactionId: txB.transactionId,
+      }),
+    ).toBe(true);
+    expect(commits).toHaveLength(2);
+    expect(state.hasPendingCommit.value).toBe(false);
+    expect(state.activeTransaction.value).toBeNull();
+
+    // 5. Delayed live update from A arriving even after B finishes must NOT reopen a transaction
+    const staleLiveAfterB = state.setStopColor('stop-start', srgb(10, 20, 30, 1), {
+      commit: false,
+      operationKey: 'stop-color:stop-start:area',
+      transactionId: txA.transactionId,
+    });
+    if (!staleLiveAfterB.ok) {
+      throw new Error('Expected stale live result after B to be ok no-op');
+    }
+    expect(staleLiveAfterB.transactionId).toBeUndefined();
+    expect(state.hasPendingCommit.value).toBe(false);
+    expect(state.activeTransaction.value).toBeNull();
+    expect(state.serializedCss.value).toContain('rgb(220 40 40) 35%');
+    expect(commits).toHaveLength(2);
+
+    // 6. Next fresh operation on the same control A starts and commits normally
+    const txANext = state.setStopColor('stop-start', srgb(20, 180, 90, 1), {
+      commit: false,
+      operationKey: 'stop-color:stop-start:area',
+    });
+    if (!txANext.ok || txANext.transactionId === undefined) {
+      throw new Error('Expected txANext id');
+    }
+    expect(txANext.transactionId).not.toBe(txA.transactionId);
+    expect(state.hasPendingCommit.value).toBe(true);
+    expect(state.serializedCss.value).toContain('rgb(20 180 90) 35%');
+
+    expect(
+      state.commitPending({
+        operationKey: 'stop-color:stop-start:area',
+        transactionId: txANext.transactionId,
+      }),
+    ).toBe(true);
+    expect(commits).toHaveLength(3);
+    expect(state.hasPendingCommit.value).toBe(false);
+  });
+
   it('commits pending live edits automatically on scope disposal (unmount) without double-firing', () => {
     const commits: GradientCommitEvent[] = [];
     const scope = effectScope();

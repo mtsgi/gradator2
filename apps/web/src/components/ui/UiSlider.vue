@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from 'reka-ui';
 import { computed, onBeforeUnmount, watch, type CSSProperties } from 'vue';
+import { createGestureId } from './gesture-id.ts';
 
 interface UiSliderProps {
   modelValue: number;
@@ -27,15 +28,28 @@ const props = withDefaults(defineProps<UiSliderProps>(), {
 });
 
 const emit = defineEmits<{
-  'update:modelValue': [value: number];
-  commit: [value: number];
-  cancel: [];
+  'update:modelValue': [value: number, gestureId: number];
+  commit: [value: number, gestureId: number];
+  cancel: [gestureId: number];
 }>();
+
+const SLIDER_NAV_KEYS = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+]);
 
 const sliderValues = computed(() => [props.modelValue]);
 
 let lastEmittedValue = props.modelValue;
 let activePointerId: number | null = null;
+let activeGestureId: number | null = null;
+let didEmitLiveUpdate = false;
 let canceledPointerId: number | null = null;
 let suppressCancelCommit = false;
 
@@ -51,10 +65,16 @@ watch(
   () => props.disabled,
   (isDisabled) => {
     if (isDisabled && activePointerId !== null) {
+      const gestureId = activeGestureId;
       canceledPointerId = activePointerId;
       activePointerId = null;
+      activeGestureId = null;
+      didEmitLiveUpdate = false;
+      lastEmittedValue = props.modelValue;
       suppressCancelCommit = true;
-      emit('cancel');
+      if (gestureId !== null) {
+        emit('cancel', gestureId);
+      }
       queueMicrotask(() => {
         suppressCancelCommit = false;
       });
@@ -70,8 +90,10 @@ function handleUpdate(values: number[] | undefined): void {
   if (Object.is(next, lastEmittedValue)) {
     return;
   }
+  const gestureId = activeGestureId ?? (activeGestureId = createGestureId());
   lastEmittedValue = next;
-  emit('update:modelValue', next);
+  didEmitLiveUpdate = true;
+  emit('update:modelValue', next, gestureId);
 }
 
 function handleValueCommit(values: number[]): void {
@@ -83,13 +105,31 @@ function handleValueCommit(values: number[]): void {
   if (next === undefined || !Number.isFinite(next)) {
     return;
   }
+  const gestureId = activeGestureId ?? createGestureId();
+  activeGestureId = null;
+  didEmitLiveUpdate = false;
   // Reka UI Slider emits `valueCommit` before `update:modelValue` on keyboard
   // interactions; ensure the parent receives the value update prior to commit.
   if (!Object.is(next, lastEmittedValue)) {
     lastEmittedValue = next;
-    emit('update:modelValue', next);
+    emit('update:modelValue', next, gestureId);
   }
-  emit('commit', next);
+  emit('commit', next, gestureId);
+}
+
+function settleEndedPointerGesture(): void {
+  if (activePointerId !== null || activeGestureId === null) {
+    return;
+  }
+  const gestureId = activeGestureId;
+  const hadLiveUpdate = didEmitLiveUpdate;
+  activeGestureId = null;
+  didEmitLiveUpdate = false;
+  // Reka UI Slider skips `valueCommit` if a pointer drag returns to its starting
+  // value; still emit `commit` so the parent closes the pending no-op transaction.
+  if (hadLiveUpdate && !suppressCancelCommit) {
+    emit('commit', props.modelValue, gestureId);
+  }
 }
 
 function handlePointerDownCapture(event: PointerEvent): void {
@@ -106,15 +146,26 @@ function handlePointerDownCapture(event: PointerEvent): void {
     canceledPointerId = null;
   }
   activePointerId = event.pointerId;
+  activeGestureId = createGestureId();
+  didEmitLiveUpdate = false;
+  lastEmittedValue = props.modelValue;
 }
 
 function handlePointerMoveCapture(event: PointerEvent): void {
-  if (activePointerId !== null && event.pointerId !== activePointerId) {
+  if (
+    (activePointerId !== null && event.pointerId !== activePointerId) ||
+    (canceledPointerId !== null && event.pointerId === canceledPointerId)
+  ) {
     event.stopPropagation();
   }
 }
 
 function handlePointerUpCapture(event: PointerEvent): void {
+  if (canceledPointerId !== null && event.pointerId === canceledPointerId) {
+    canceledPointerId = null;
+    event.stopPropagation();
+    return;
+  }
   if (activePointerId !== null && event.pointerId !== activePointerId) {
     event.stopPropagation();
     return;
@@ -137,7 +188,11 @@ function handlePointerCancelCapture(event: PointerEvent): void {
   }
 
   const pointerId = activePointerId;
+  const gestureId = activeGestureId;
   activePointerId = null;
+  activeGestureId = null;
+  didEmitLiveUpdate = false;
+  lastEmittedValue = props.modelValue;
   canceledPointerId = pointerId;
   suppressCancelCommit = true;
 
@@ -152,7 +207,9 @@ function handlePointerCancelCapture(event: PointerEvent): void {
     }
   }
 
-  emit('cancel');
+  if (gestureId !== null) {
+    emit('cancel', gestureId);
+  }
 
   // Reka UI Slider only emits `valueCommit` on `lostpointercapture` when the
   // current value still differs from the value at `pointerdown`. Because parent
@@ -184,9 +241,14 @@ function handleLostPointerCaptureCapture(event: PointerEvent): void {
   }
 }
 
-function handleKeyDownCapture(): void {
+function handleKeyDownCapture(event: KeyboardEvent): void {
   // Never carry over pointercancel suppression into keyboard interactions.
   suppressCancelCommit = false;
+  if (activePointerId === null && SLIDER_NAV_KEYS.has(event.key)) {
+    activeGestureId = createGestureId();
+    didEmitLiveUpdate = false;
+    lastEmittedValue = props.modelValue;
+  }
 }
 
 function handleFocusOut(): void {
@@ -195,8 +257,11 @@ function handleFocusOut(): void {
 
 onBeforeUnmount(() => {
   if (activePointerId !== null) {
+    const gestureId = activeGestureId ?? createGestureId();
     activePointerId = null;
-    emit('commit', props.modelValue);
+    activeGestureId = null;
+    didEmitLiveUpdate = false;
+    emit('commit', props.modelValue, gestureId);
   }
 });
 </script>
@@ -207,8 +272,10 @@ onBeforeUnmount(() => {
     @pointerdown.capture="handlePointerDownCapture"
     @pointermove.capture="handlePointerMoveCapture"
     @pointerup.capture="handlePointerUpCapture"
+    @pointerup="settleEndedPointerGesture"
     @pointercancel.capture="handlePointerCancelCapture"
     @lostpointercapture.capture="handleLostPointerCaptureCapture"
+    @lostpointercapture="settleEndedPointerGesture"
     @keydown.capture="handleKeyDownCapture"
     @focusout="handleFocusOut"
   >

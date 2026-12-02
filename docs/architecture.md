@@ -68,7 +68,7 @@ UI基盤の構成と設計方針:
 - **`shallowRef` による immutable 状態管理と `live` / `commit` 境界（`apps/web/src/composables/useGradientState.ts`）**:
   - `shallowRef<Gradient>` を単一の真実源とし、公開時はディープ Proxy 化を避ける `computed` 経由で生の immutable スナップショットを返します。`validation` / `serialization` / `declaration` / `functionName` 等の派生状態も `computed` で導出します。
   - `applyOperation()` では Gradient 全体の暗黙正規化を行わず、正規化は編集対象フィールド（角度・色チャンネル・`-0` 等）に限定することで、編集対象外の Stop やジオメトリの値・オブジェクト参照を保持します。
-  - ドラッグ中の連続更新（`live`）と確定操作（`commit`）を分離し、将来の Undo / Redo 履歴管理へ接続できる薄い `onCommit` フックを備えます。各保留中トランザクションは `operationKey` と単調増加する `transactionId` で識別し、別操作・古い操作からの遅延 `commit` / `cancel` が現在のトランザクションを誤って確定・取消しないようにします。確定時は参照比較だけでなく構造的な値等価（`isSameGradient()`）を判定し、開始時と同値へ戻った操作は no-op として不要な commit を発火しません。
+  - ドラッグ中の連続更新（`live`）と確定操作（`commit`）を分離し、将来の Undo / Redo 履歴管理へ接続できる薄い `onCommit` フックを備えます。各操作セッション（ジェスチャ ID）は `operationKey` と単調増加する `transactionId` に対応付けて `live` 更新・`commit`・`cancel` のすべてへ伝播し、別操作・古い操作からの遅延 `live` 更新や `commit` / `cancel` が現在のトランザクションを再開・確定・取消しないようにします。確定時は参照比較だけでなく構造的な値等価（`isSameGradient()`）を判定し、開始時と同値へ戻った操作は no-op として不要な commit を発火しません。
   - `pointerup` は 1 回だけ確定、`pointercancel` は開始前スナップショットへ取消復元、`lostpointercapture` は未終了ドラッグのみ 1 回確定、Popover 閉鎖・アンマウント・別操作開始時は保留中操作を自動確定するライフサイクルを徹底し、二重発火・次操作への状態持ち越し・マルチタッチでのアクティブポインター上書きを防ぎます。
 - **アクセシビリティ・キーボード・タッチ・モバイル幅**:
   - 2D HSV エリアは 2D ポインター/タッチ操作・2D キーボード操作に加え、彩度・明度それぞれを独立して操作できるネイティブ `<input type="range">` を併設し、ARIA 属性・`disabled` 状態・`:focus-visible` フォーカスリングを確保します。

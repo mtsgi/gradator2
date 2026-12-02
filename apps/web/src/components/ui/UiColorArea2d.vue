@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { clampChannel, normalizeHue } from '../../lib/color-adapter.ts';
+import { createGestureId } from './gesture-id.ts';
 
 export interface SaturationValuePayload {
   readonly saturation: number;
@@ -21,9 +22,9 @@ const props = withDefaults(defineProps<UiColorArea2dProps>(), {
 });
 
 const emit = defineEmits<{
-  'update:sv': [payload: SaturationValuePayload];
-  commit: [payload: SaturationValuePayload];
-  cancel: [];
+  'update:sv': [payload: SaturationValuePayload, gestureId: number];
+  commit: [payload: SaturationValuePayload, gestureId: number];
+  cancel: [gestureId: number];
 }>();
 
 const padRef = ref<HTMLElement | null>(null);
@@ -47,6 +48,9 @@ const thumbStyle = computed(() => ({
 
 let isDragging = false;
 let activePointerId: number | null = null;
+let activeDragGestureId: number | null = null;
+let activeSaturationGestureId: number | null = null;
+let activeValueGestureId: number | null = null;
 let lastSv: SaturationValuePayload = {
   saturation: props.saturation,
   value: props.value,
@@ -66,9 +70,13 @@ watch(
   () => props.disabled,
   (isDisabled) => {
     if (isDisabled && isDragging) {
+      const gestureId = activeDragGestureId;
       isDragging = false;
       activePointerId = null;
-      emit('cancel');
+      activeDragGestureId = null;
+      if (gestureId !== null) {
+        emit('cancel', gestureId);
+      }
     }
   },
 );
@@ -122,6 +130,8 @@ function handlePointerDown(event: PointerEvent): void {
   event.preventDefault();
   isDragging = true;
   activePointerId = event.pointerId;
+  const gestureId = createGestureId();
+  activeDragGestureId = gestureId;
 
   try {
     pad.setPointerCapture(event.pointerId);
@@ -131,17 +141,22 @@ function handlePointerDown(event: PointerEvent): void {
 
   const next = getSvFromPointer(event);
   lastSv = next;
-  emit('update:sv', next);
+  emit('update:sv', next, gestureId);
   thumbRef.value?.focus();
 }
 
 function handlePointerMove(event: PointerEvent): void {
-  if (!isDragging || props.disabled || event.pointerId !== activePointerId) {
+  if (
+    !isDragging ||
+    props.disabled ||
+    event.pointerId !== activePointerId ||
+    activeDragGestureId === null
+  ) {
     return;
   }
   const next = getSvFromPointer(event);
   lastSv = next;
-  emit('update:sv', next);
+  emit('update:sv', next, activeDragGestureId);
 }
 
 function handlePointerUp(event: PointerEvent): void {
@@ -149,11 +164,13 @@ function handlePointerUp(event: PointerEvent): void {
     return;
   }
   const pointerId = activePointerId;
+  const gestureId = activeDragGestureId ?? createGestureId();
   // Clear dragging state BEFORE releasing capture so lostpointercapture never double-commits
   isDragging = false;
   activePointerId = null;
+  activeDragGestureId = null;
   releaseCaptureSafely(padRef.value, pointerId);
-  emit('commit', lastSv);
+  emit('commit', lastSv, gestureId);
 }
 
 function handlePointerCancel(event: PointerEvent): void {
@@ -161,20 +178,26 @@ function handlePointerCancel(event: PointerEvent): void {
     return;
   }
   const pointerId = activePointerId;
+  const gestureId = activeDragGestureId;
   // Clear dragging state BEFORE releasing capture so lostpointercapture never commits after cancel
   isDragging = false;
   activePointerId = null;
+  activeDragGestureId = null;
   releaseCaptureSafely(padRef.value, pointerId);
-  emit('cancel');
+  if (gestureId !== null) {
+    emit('cancel', gestureId);
+  }
 }
 
 function handleLostPointerCapture(event: PointerEvent): void {
   if (!isDragging || event.pointerId !== activePointerId) {
     return;
   }
+  const gestureId = activeDragGestureId ?? createGestureId();
   isDragging = false;
   activePointerId = null;
-  emit('commit', lastSv);
+  activeDragGestureId = null;
+  emit('commit', lastSv, gestureId);
 }
 
 function handleThumbKeyDown(event: KeyboardEvent): void {
@@ -220,9 +243,10 @@ function handleThumbKeyDown(event: KeyboardEvent): void {
     return;
   }
   const next: SaturationValuePayload = { saturation: nextS, value: nextV };
+  const gestureId = createGestureId();
   lastSv = next;
-  emit('update:sv', next);
-  emit('commit', next);
+  emit('update:sv', next, gestureId);
+  emit('commit', next, gestureId);
 }
 
 function handleSaturationRangeInput(event: Event): void {
@@ -234,12 +258,13 @@ function handleSaturationRangeInput(event: Event): void {
   if (!Number.isFinite(parsed)) {
     return;
   }
+  const gestureId = activeSaturationGestureId ?? (activeSaturationGestureId = createGestureId());
   const next: SaturationValuePayload = {
     saturation: clampChannel(parsed, 0, 100),
     value: safeValue.value,
   };
   lastSv = next;
-  emit('update:sv', next);
+  emit('update:sv', next, gestureId);
 }
 
 function handleSaturationRangeChange(event: Event): void {
@@ -251,12 +276,14 @@ function handleSaturationRangeChange(event: Event): void {
   if (!Number.isFinite(parsed)) {
     return;
   }
+  const gestureId = activeSaturationGestureId ?? createGestureId();
+  activeSaturationGestureId = null;
   const next: SaturationValuePayload = {
     saturation: clampChannel(parsed, 0, 100),
     value: safeValue.value,
   };
   lastSv = next;
-  emit('commit', next);
+  emit('commit', next, gestureId);
 }
 
 function handleValueRangeInput(event: Event): void {
@@ -268,12 +295,13 @@ function handleValueRangeInput(event: Event): void {
   if (!Number.isFinite(parsed)) {
     return;
   }
+  const gestureId = activeValueGestureId ?? (activeValueGestureId = createGestureId());
   const next: SaturationValuePayload = {
     saturation: safeSaturation.value,
     value: clampChannel(parsed, 0, 100),
   };
   lastSv = next;
-  emit('update:sv', next);
+  emit('update:sv', next, gestureId);
 }
 
 function handleValueRangeChange(event: Event): void {
@@ -285,19 +313,33 @@ function handleValueRangeChange(event: Event): void {
   if (!Number.isFinite(parsed)) {
     return;
   }
+  const gestureId = activeValueGestureId ?? createGestureId();
+  activeValueGestureId = null;
   const next: SaturationValuePayload = {
     saturation: safeSaturation.value,
     value: clampChannel(parsed, 0, 100),
   };
   lastSv = next;
-  emit('commit', next);
+  emit('commit', next, gestureId);
 }
 
 onBeforeUnmount(() => {
   if (isDragging) {
+    const gestureId = activeDragGestureId ?? createGestureId();
     isDragging = false;
     activePointerId = null;
-    emit('commit', lastSv);
+    activeDragGestureId = null;
+    emit('commit', lastSv, gestureId);
+  }
+  if (activeSaturationGestureId !== null) {
+    const gestureId = activeSaturationGestureId;
+    activeSaturationGestureId = null;
+    emit('commit', lastSv, gestureId);
+  }
+  if (activeValueGestureId !== null) {
+    const gestureId = activeValueGestureId;
+    activeValueGestureId = null;
+    emit('commit', lastSv, gestureId);
   }
 });
 </script>

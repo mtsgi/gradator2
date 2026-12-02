@@ -519,8 +519,8 @@ test.describe('Reka UI foundation & gradient state integration', () => {
     }, padBox);
     await expect(commitCounter).toHaveText('Commits: 1');
 
-    // 2. Intersecting operations: start live 2D area drag (pointerId 41), then start Hue slider drag;
-    // delayed pointercancel from 2D area MUST NOT cancel or revert the Hue slider drag
+    // 2. Intersecting operations inside UiColorPicker:
+    // Op A (2D area, pointerId 41) -> Op B (Hue slider) -> delayed A pointermove + pointercancel -> B commits -> next A drag works
     await pad.evaluate((el, rect) => {
       el.dispatchEvent(
         new PointerEvent('pointerdown', {
@@ -547,8 +547,17 @@ test.describe('Reka UI foundation & gradient state integration', () => {
     await expect(commitCounter).toHaveText('Commits: 2');
     const cssDuringHueDrag = (await cssPreview.textContent()) ?? '';
 
-    // Delayed pointercancel on 2D area (pointerId 41) arrives while Hue drag is active
-    await pad.evaluate((el) => {
+    // Delayed live pointermove + pointercancel on 2D area (pointerId 41) arrive while Hue drag is active
+    await pad.evaluate((el, rect) => {
+      el.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          pointerId: 41,
+          pointerType: 'touch',
+          clientX: rect.x + rect.width,
+          clientY: rect.y + rect.height,
+        }),
+      );
       el.dispatchEvent(
         new PointerEvent('pointercancel', {
           bubbles: true,
@@ -556,15 +565,230 @@ test.describe('Reka UI foundation & gradient state integration', () => {
           pointerType: 'touch',
         }),
       );
-    });
+    }, padBox);
 
-    // Hue drag state must remain intact (not reverted)
+    // Hue drag state must remain intact (neither overwritten with black nor reverted/flushed)
     await expect(cssPreview).toHaveText(cssDuringHueDrag);
     await expect(commitCounter).toHaveText('Commits: 2');
 
     // Completing Hue drag commits Hue cleanly (Commits -> 3)
     await page.mouse.up();
     await expect(cssPreview).toHaveText(cssDuringHueDrag);
+    await expect(commitCounter).toHaveText('Commits: 3');
+
+    // Next fresh drag on 2D area (pointerId 42) starts and commits normally (Commits -> 4)
+    await pad.evaluate((el, rect) => {
+      el.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 42,
+          pointerType: 'touch',
+          clientX: rect.x + rect.width * 0.3,
+          clientY: rect.y + rect.height * 0.3,
+        }),
+      );
+      el.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          pointerId: 42,
+          pointerType: 'touch',
+        }),
+      );
+    }, padBox);
+    await expect(cssPreview).not.toHaveText(cssDuringHueDrag);
+    await expect(commitCounter).toHaveText('Commits: 4');
+
+    // 3. Intersecting operations with delayed pointermove + delayed pointerup (commit):
+    // Op A (2D area, pointerId 51) -> Op B (Alpha slider) -> delayed A pointermove + pointerup -> B commits -> next A drag works
+    await pad.evaluate((el, rect) => {
+      el.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 51,
+          pointerType: 'touch',
+          clientX: rect.x + rect.width * 0.7,
+          clientY: rect.y + rect.height * 0.25,
+        }),
+      );
+    }, padBox);
+    await expect(commitCounter).toHaveText('Commits: 4');
+
+    const alphaThumb = popover.getByRole('slider', { name: 'Start Stop 不透明度' });
+    const alphaTrack = alphaThumb.locator('..').locator('.ui-slider__track');
+    const alphaBox = await alphaTrack.boundingBox();
+    if (!alphaBox) {
+      throw new Error('Expected alpha slider track boundingBox');
+    }
+
+    // Starting Alpha drag flushes 2D area (Commits -> 5) and opens Alpha live transaction
+    await page.mouse.move(alphaBox.x + alphaBox.width * 0.5, alphaBox.y + alphaBox.height / 2);
+    await page.mouse.down();
+    await expect(commitCounter).toHaveText('Commits: 5');
+    const cssDuringAlphaDrag = (await cssPreview.textContent()) ?? '';
+    expect(cssDuringAlphaDrag).toContain('/ 0.');
+
+    // Delayed pointermove + pointerup from 2D area (pointerId 51) must not reopen, overwrite, or commit Alpha
+    await pad.evaluate((el, rect) => {
+      el.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          pointerId: 51,
+          pointerType: 'touch',
+          clientX: rect.x + rect.width,
+          clientY: rect.y + rect.height,
+        }),
+      );
+      el.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          pointerId: 51,
+          pointerType: 'touch',
+        }),
+      );
+    }, padBox);
+
+    await expect(cssPreview).toHaveText(cssDuringAlphaDrag);
+    await expect(commitCounter).toHaveText('Commits: 5');
+
+    // Continue and finish Alpha drag cleanly (Commits -> 6)
+    await page.mouse.move(alphaBox.x + alphaBox.width * 0.25, alphaBox.y + alphaBox.height / 2);
+    await page.mouse.up();
+    await expect(cssPreview).not.toHaveText(cssDuringAlphaDrag);
+    await expect(commitCounter).toHaveText('Commits: 6');
+
+    // Next fresh drag on 2D area (pointerId 52) starts and commits cleanly (Commits -> 7)
+    const cssAfterAlphaCommit = (await cssPreview.textContent()) ?? '';
+    await pad.evaluate((el, rect) => {
+      el.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 52,
+          pointerType: 'touch',
+          clientX: rect.x + rect.width,
+          clientY: rect.y + rect.height,
+        }),
+      );
+      el.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          pointerId: 52,
+          pointerType: 'touch',
+        }),
+      );
+    }, padBox);
+    await expect(cssPreview).not.toHaveText(cssAfterAlphaCommit);
+    await expect(cssPreview).toContainText('rgb(0 0 0 /');
+    await expect(commitCounter).toHaveText('Commits: 7');
+  });
+
+  test('propagates transactionId on live updates across separate top-level UiSliders during concurrent multi-touch', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    const cssPreview = page.getByTestId('gradient-css');
+    const commitCounter = page.getByTestId('commit-count');
+
+    const angleThumb = page.getByRole('slider', { name: 'グラデーション角度スライダー' });
+    const angleTrack = angleThumb.locator('..').locator('.ui-slider__track');
+    const posThumb = page.getByRole('slider', { name: 'Start Stop の位置' });
+    const posTrack = posThumb.locator('..').locator('.ui-slider__track');
+
+    const angleBox = await angleTrack.boundingBox();
+    const posBox = await posTrack.boundingBox();
+    if (!angleBox || !posBox) {
+      throw new Error('Expected angle and stop-position slider track boundingBoxes');
+    }
+
+    const cdp = await page.context().newCDPSession(page);
+    const angleY = angleBox.y + angleBox.height / 2;
+    const posY = posBox.y + posBox.height / 2;
+
+    // 1. Operation A starts: finger 0 drags Angle UiSlider to ~80% (~287deg)
+    const angleStartX = angleBox.x + angleBox.width * 0.7;
+    const angleMoveX = angleBox.x + angleBox.width * 0.8;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: angleStartX, y: angleY, id: 0 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: angleMoveX, y: angleY, id: 0 }],
+    });
+    await expect(commitCounter).toHaveText('Commits: 0');
+    const cssAfterAngleA = (await cssPreview.textContent()) ?? '';
+    const angleAMatch = cssAfterAngleA.match(/linear-gradient\((\d+)deg,/);
+    if (!angleAMatch) {
+      throw new Error(`Expected updated angle in CSS: ${cssAfterAngleA}`);
+    }
+    const angleAValue = Number(angleAMatch[1]);
+    expect(angleAValue).toBeGreaterThan(250);
+
+    // 2. Operation B starts while finger 0 stays active: finger 1 touches Start Stop Position UiSlider at 40%
+    const posStartX = posBox.x + posBox.width * 0.4;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [
+        { x: angleMoveX, y: angleY, id: 0 },
+        { x: posStartX, y: posY, id: 1 },
+      ],
+    });
+    // Starting B flushes A (Commits -> 1) and keeps B pending
+    await expect(commitCounter).toHaveText('Commits: 1');
+    const cssDuringPosB = (await cssPreview.textContent()) ?? '';
+    expect(cssDuringPosB).toContain(`linear-gradient(${angleAValue}deg,`);
+
+    // 3. Delayed live pointermove from A (finger 0 moves to ~10% = ~36deg) arrives while B is active
+    const angleStaleX = angleBox.x + angleBox.width * 0.1;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [
+        { x: angleStaleX, y: angleY, id: 0 },
+        { x: posStartX, y: posY, id: 1 },
+      ],
+    });
+
+    // Stale live update from A MUST be rejected via transactionId (angle stays angleAValue, B stays pending)
+    await expect(cssPreview).toHaveText(cssDuringPosB);
+    await expect(commitCounter).toHaveText('Commits: 1');
+
+    // Delayed pointerup (commit) from A (finger 0 lifts) MUST NOT commit or disturb B
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [{ x: angleStaleX, y: angleY, id: 0 }],
+    });
+    await expect(cssPreview).toHaveText(cssDuringPosB);
+    await expect(commitCounter).toHaveText('Commits: 1');
+
+    // 4. Operation B moves to 60% and commits cleanly (Commits -> 2)
+    const posEndX = posBox.x + posBox.width * 0.6;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: posEndX, y: posY, id: 1 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [{ x: posEndX, y: posY, id: 1 }],
+    });
+    await expect(cssPreview).toContainText(`linear-gradient(${angleAValue}deg,`);
+    await expect(cssPreview).not.toHaveText(cssDuringPosB);
+    await expect(commitCounter).toHaveText('Commits: 2');
+
+    // 5. Next fresh drag on Angle UiSlider A (dragging to ~10%, even matching the previously rejected target!) works and commits cleanly (Commits -> 3)
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: angleStaleX, y: angleY, id: 2 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [{ x: angleStaleX, y: angleY, id: 2 }],
+    });
+    const cssAfterNextAngleA = (await cssPreview.textContent()) ?? '';
+    const nextAngleMatch = cssAfterNextAngleA.match(/linear-gradient\((\d+)deg,/);
+    if (!nextAngleMatch) {
+      throw new Error(`Expected new angle in CSS: ${cssAfterNextAngleA}`);
+    }
+    expect(Number(nextAngleMatch[1])).toBeLessThan(80);
     await expect(commitCounter).toHaveText('Commits: 3');
   });
 });

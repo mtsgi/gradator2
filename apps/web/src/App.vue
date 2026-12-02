@@ -44,7 +44,8 @@ const {
 } = useGradientState();
 
 const isInspectorOpen = ref(false);
-const activeTransactionIds = new Map<string, number>();
+const MAX_TRACKED_GESTURES = 64;
+const gestureTransactionIds = new Map<number, number>();
 
 const kindOptions: readonly UiSelectOption[] = coreInfo.supportedKinds.map((kind) => ({
   value: kind,
@@ -81,28 +82,38 @@ function getStopPositionPercent(stop: ColorStop): number {
   return 0;
 }
 
-function getStopColorOperationKey(stopId: string, meta?: ColorPickerEventMeta): string {
-  const targetStopId = meta?.sessionKey ?? stopId;
-  const source = meta?.source ?? 'color';
-  return `stop-color:${targetStopId}:${source}`;
+function getStopColorOperationKey(stopId: string, meta: ColorPickerEventMeta): string {
+  const targetStopId = meta.sessionKey ?? stopId;
+  return `stop-color:${targetStopId}:${meta.source}`;
 }
 
-function recordLiveTransaction(operationKey: string, result: GradientStateOperationResult): void {
-  if (result.ok && result.transactionId !== undefined) {
-    activeTransactionIds.set(operationKey, result.transactionId);
+function recordGestureTransaction(gestureId: number, result: GradientStateOperationResult): void {
+  if (!result.ok || result.transactionId === undefined || gestureTransactionIds.has(gestureId)) {
+    return;
+  }
+  gestureTransactionIds.set(gestureId, result.transactionId);
+  if (gestureTransactionIds.size > MAX_TRACKED_GESTURES) {
+    const oldest = gestureTransactionIds.keys().next().value;
+    if (oldest !== undefined) {
+      gestureTransactionIds.delete(oldest);
+    }
   }
 }
 
-function commitOperation(operationKey: string): void {
-  const transactionId = activeTransactionIds.get(operationKey);
-  activeTransactionIds.delete(operationKey);
-  commitPending(transactionId !== undefined ? { operationKey, transactionId } : { operationKey });
+function commitOperation(operationKey: string, gestureId: number): void {
+  const transactionId = gestureTransactionIds.get(gestureId);
+  if (transactionId === undefined) {
+    return;
+  }
+  commitPending({ operationKey, transactionId });
 }
 
-function cancelOperation(operationKey: string): void {
-  const transactionId = activeTransactionIds.get(operationKey);
-  activeTransactionIds.delete(operationKey);
-  cancelPending(transactionId !== undefined ? { operationKey, transactionId } : { operationKey });
+function cancelOperation(operationKey: string, gestureId: number): void {
+  const transactionId = gestureTransactionIds.get(gestureId);
+  if (transactionId === undefined) {
+    return;
+  }
+  cancelPending({ operationKey, transactionId });
 }
 
 function handleKindChange(nextKind: string): void {
@@ -111,58 +122,69 @@ function handleKindChange(nextKind: string): void {
   }
 }
 
-function handleAngleSliderUpdate(nextDegrees: number): void {
-  const result = setAngleDegrees(nextDegrees, { commit: false, operationKey: 'set-angle' });
-  recordLiveTransaction('set-angle', result);
+function handleAngleSliderUpdate(nextDegrees: number, gestureId: number): void {
+  const transactionId = gestureTransactionIds.get(gestureId);
+  const result = setAngleDegrees(nextDegrees, {
+    commit: false,
+    operationKey: 'set-angle',
+    transactionId,
+  });
+  recordGestureTransaction(gestureId, result);
 }
 
-function handleAngleSliderCommit(): void {
-  commitOperation('set-angle');
+function handleAngleSliderCommit(_value: number, gestureId: number): void {
+  commitOperation('set-angle', gestureId);
 }
 
-function handleAngleSliderCancel(): void {
-  cancelOperation('set-angle');
+function handleAngleSliderCancel(gestureId: number): void {
+  cancelOperation('set-angle', gestureId);
 }
 
 function handleAngleNumberUpdate(nextDegrees: number): void {
   setAngleDegrees(nextDegrees, { commit: true });
 }
 
-function handleStopColorUpdate(
-  stopId: string,
-  nextColor: Color,
-  meta?: ColorPickerEventMeta,
-): void {
-  const targetStopId = meta?.sessionKey ?? stopId;
+function handleStopColorUpdate(stopId: string, nextColor: Color, meta: ColorPickerEventMeta): void {
+  const targetStopId = meta.sessionKey ?? stopId;
   const operationKey = getStopColorOperationKey(stopId, meta);
-  const result = setStopColor(targetStopId, nextColor, { commit: false, operationKey });
-  recordLiveTransaction(operationKey, result);
+  const transactionId = gestureTransactionIds.get(meta.gestureId);
+  const result = setStopColor(targetStopId, nextColor, {
+    commit: false,
+    operationKey,
+    transactionId,
+  });
+  recordGestureTransaction(meta.gestureId, result);
 }
 
 function handleStopColorCommit(
   stopId: string,
   _nextColor: Color,
-  meta?: ColorPickerEventMeta,
+  meta: ColorPickerEventMeta,
 ): void {
-  commitOperation(getStopColorOperationKey(stopId, meta));
+  commitOperation(getStopColorOperationKey(stopId, meta), meta.gestureId);
 }
 
-function handleStopColorCancel(stopId: string, meta?: ColorPickerEventMeta): void {
-  cancelOperation(getStopColorOperationKey(stopId, meta));
+function handleStopColorCancel(stopId: string, meta: ColorPickerEventMeta): void {
+  cancelOperation(getStopColorOperationKey(stopId, meta), meta.gestureId);
 }
 
-function handleStopPositionUpdate(stopId: string, nextPercent: number): void {
+function handleStopPositionUpdate(stopId: string, nextPercent: number, gestureId: number): void {
   const operationKey = `stop-position:${stopId}`;
-  const result = setStopPosition(stopId, nextPercent, { commit: false, operationKey });
-  recordLiveTransaction(operationKey, result);
+  const transactionId = gestureTransactionIds.get(gestureId);
+  const result = setStopPosition(stopId, nextPercent, {
+    commit: false,
+    operationKey,
+    transactionId,
+  });
+  recordGestureTransaction(gestureId, result);
 }
 
-function handleStopPositionCommit(stopId: string): void {
-  commitOperation(`stop-position:${stopId}`);
+function handleStopPositionCommit(stopId: string, _value: number, gestureId: number): void {
+  commitOperation(`stop-position:${stopId}`, gestureId);
 }
 
-function handleStopPositionCancel(stopId: string): void {
-  cancelOperation(`stop-position:${stopId}`);
+function handleStopPositionCancel(stopId: string, gestureId: number): void {
+  cancelOperation(`stop-position:${stopId}`, gestureId);
 }
 </script>
 
@@ -344,9 +366,14 @@ function handleStopPositionCancel(stopId: string): void {
                     :step="1"
                     :aria-label="`${getStopLabel(stop, index)} の位置`"
                     :aria-valuetext="`${Math.round(getStopPositionPercent(stop))}%`"
-                    @update:model-value="handleStopPositionUpdate(stop.id, $event)"
-                    @commit="handleStopPositionCommit(stop.id)"
-                    @cancel="handleStopPositionCancel(stop.id)"
+                    @update:model-value="
+                      (nextPercent, gestureId) =>
+                        handleStopPositionUpdate(stop.id, nextPercent, gestureId)
+                    "
+                    @commit="
+                      (value, gestureId) => handleStopPositionCommit(stop.id, value, gestureId)
+                    "
+                    @cancel="(gestureId) => handleStopPositionCancel(stop.id, gestureId)"
                   />
                 </div>
               </div>
