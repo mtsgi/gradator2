@@ -110,6 +110,10 @@ function handlePointerDown(event: PointerEvent): void {
   if (event.button !== 0 && event.pointerType === 'mouse') {
     return;
   }
+  // Ignore secondary pointers while a drag is already active (multi-touch)
+  if (isDragging) {
+    return;
+  }
   const pad = padRef.value;
   if (!pad) {
     return;

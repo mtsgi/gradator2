@@ -25,14 +25,44 @@ import {
 } from './color-adapter.ts';
 
 describe('color-adapter', () => {
-  it('wraps hue strictly into [0, 360) and normalizes -0', () => {
-    expect(normalizeHue(0)).toBe(0);
+  it('preserves exact precision for values already in [0, 360) and handles boundaries cleanly', () => {
+    // Exact zero and -0 -> +0
+    expect(Object.is(normalizeHue(0), 0)).toBe(true);
     expect(Object.is(normalizeHue(-0), 0)).toBe(true);
-    expect(normalizeHue(360)).toBe(0);
-    expect(normalizeHue(720)).toBe(0);
+
+    // Values already inside (0, 360) must be returned verbatim with zero arithmetic drift
+    expect(normalizeHue(1e-20)).toBe(1e-20);
+    expect(normalizeHue(Number.MIN_VALUE)).toBe(Number.MIN_VALUE);
+    expect(normalizeHue(0.1)).toBe(0.1);
+    const justBelow360 = 360 - 1e-12;
+    expect(normalizeHue(justBelow360)).toBe(justBelow360);
+    const maxRepresentableBelow360 = 359.99999999999994;
+    expect(normalizeHue(maxRepresentableBelow360)).toBe(maxRepresentableBelow360);
+
+    // Positive remainders above 360 wrap without adding 360
+    const over360 = 360 + 1e-12;
+    expect(normalizeHue(over360)).toBe(over360 % 360);
+    const over720 = 720 + 1e-10;
+    expect(normalizeHue(over720)).toBe(over720 % 360);
+
+    // Exact period multiples -> +0
+    expect(Object.is(normalizeHue(360), 0)).toBe(true);
+    expect(Object.is(normalizeHue(-360), 0)).toBe(true);
+    expect(Object.is(normalizeHue(720), 0)).toBe(true);
+    expect(Object.is(normalizeHue(-720), 0)).toBe(true);
+
+    // Tiny negative values that round up to 360 map to +0; representable negatives stay strictly < 360
+    expect(Object.is(normalizeHue(-1e-20), 0)).toBe(true);
+    expect(Object.is(normalizeHue(-Number.MIN_VALUE), 0)).toBe(true);
+    const wrappedSmallNeg = normalizeHue(-1e-12);
+    expect(wrappedSmallNeg).toBeGreaterThan(0);
+    expect(wrappedSmallNeg).toBeLessThan(360);
     expect(normalizeHue(-30)).toBe(330);
-    expect(normalizeHue(359.5)).toBeCloseTo(359.5, 10);
-    expect(normalizeHue(Number.NaN)).toBe(0);
+
+    // Non-finite values -> +0
+    expect(Object.is(normalizeHue(Number.NaN), 0)).toBe(true);
+    expect(Object.is(normalizeHue(Number.POSITIVE_INFINITY), 0)).toBe(true);
+    expect(Object.is(normalizeHue(Number.NEGATIVE_INFINITY), 0)).toBe(true);
   });
 
   it('preserves floating-point RGB precision instead of rounding to integers', () => {

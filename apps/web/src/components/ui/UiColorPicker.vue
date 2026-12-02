@@ -20,6 +20,14 @@ import UiNumberField from './UiNumberField.vue';
 import UiPopover from './UiPopover.vue';
 import UiSlider from './UiSlider.vue';
 
+export type ColorPickerLiveSource = 'area' | 'hue' | 'alpha';
+export type ColorPickerSource = ColorPickerLiveSource | 'channel' | 'hex' | 'space';
+
+export interface ColorPickerEventMeta {
+  readonly source: ColorPickerSource;
+  readonly sessionKey?: string;
+}
+
 interface UiColorPickerProps {
   modelValue: Color;
   label: string;
@@ -33,9 +41,9 @@ const props = withDefaults(defineProps<UiColorPickerProps>(), {
 });
 
 const emit = defineEmits<{
-  'update:modelValue': [color: Color];
-  commit: [color: Color];
-  cancel: [];
+  'update:modelValue': [color: Color, meta: ColorPickerEventMeta];
+  commit: [color: Color, meta: ColorPickerEventMeta];
+  cancel: [meta: ColorPickerEventMeta];
 }>();
 
 const isOpen = ref(false);
@@ -47,14 +55,25 @@ const isHexDirty = ref(false);
 const hexError = ref(false);
 
 let lastEmittedColor: Color | null = null;
-let hasPendingLiveEdit = false;
+let activeLiveSource: ColorPickerLiveSource | null = null;
+let activeLiveSessionKey: string | undefined = props.sessionKey;
+
+function buildMeta(source: ColorPickerSource, sessionKeyOverride?: string): ColorPickerEventMeta {
+  const sessionKey = sessionKeyOverride ?? props.sessionKey;
+  return sessionKey === undefined ? { source } : { source, sessionKey };
+}
 
 watch(
   () => props.sessionKey,
-  () => {
-    if (hasPendingLiveEdit) {
-      hasPendingLiveEdit = false;
-      emit('commit', props.modelValue);
+  (nextSessionKey, prevSessionKey) => {
+    if (activeLiveSource !== null) {
+      const sourceToCommit = activeLiveSource;
+      const keyToCommit = activeLiveSessionKey ?? prevSessionKey;
+      activeLiveSource = null;
+      activeLiveSessionKey = nextSessionKey;
+      emit('commit', props.modelValue, buildMeta(sourceToCommit, keyToCommit));
+    } else {
+      activeLiveSessionKey = nextSessionKey;
     }
     lastEmittedColor = null;
     sessionHsv.value = derivePickerHsv(props.modelValue, null, { resetSession: true });
@@ -93,31 +112,47 @@ const alphaTrackStyle = computed<CSSProperties>(() => ({
   background: `linear-gradient(to right, transparent 0%, ${opaquePreviewCss.value} 100%)`,
 }));
 
-function emitLiveColor(nextColor: Color): void {
-  lastEmittedColor = nextColor;
-  hasPendingLiveEdit = true;
-  emit('update:modelValue', nextColor);
-}
-
-function emitCommittedColor(nextColor: Color): void {
-  lastEmittedColor = nextColor;
-  hasPendingLiveEdit = false;
-  emit('update:modelValue', nextColor);
-  emit('commit', nextColor);
-}
-
-function commitActiveLiveEdit(): void {
-  if (!hasPendingLiveEdit) {
+function commitActiveLiveEdit(expectedSource?: ColorPickerLiveSource): void {
+  if (activeLiveSource === null) {
     return;
   }
-  hasPendingLiveEdit = false;
-  emit('commit', props.modelValue);
+  if (expectedSource !== undefined && activeLiveSource !== expectedSource) {
+    return;
+  }
+  const source = activeLiveSource;
+  const sessionKey = activeLiveSessionKey ?? props.sessionKey;
+  activeLiveSource = null;
+  emit('commit', props.modelValue, buildMeta(source, sessionKey));
 }
 
-function cancelActiveLiveEdit(): void {
-  hasPendingLiveEdit = false;
+function emitLiveColor(nextColor: Color, source: ColorPickerLiveSource): void {
+  // Flush any previously active sub-control before starting a different live source
+  if (activeLiveSource !== null && activeLiveSource !== source) {
+    commitActiveLiveEdit(activeLiveSource);
+  }
+  lastEmittedColor = nextColor;
+  activeLiveSource = source;
+  activeLiveSessionKey = props.sessionKey;
+  emit('update:modelValue', nextColor, buildMeta(source));
+}
+
+function emitCommittedColor(nextColor: Color, source: ColorPickerSource): void {
+  commitActiveLiveEdit();
+  lastEmittedColor = nextColor;
+  const meta = buildMeta(source);
+  emit('update:modelValue', nextColor, meta);
+  emit('commit', nextColor, meta);
+}
+
+function cancelActiveLiveEdit(source: ColorPickerLiveSource): void {
+  // Ignore delayed cancels from a sub-control that is no longer the active live source
+  if (activeLiveSource !== source) {
+    return;
+  }
+  const sessionKey = activeLiveSessionKey ?? props.sessionKey;
+  activeLiveSource = null;
   lastEmittedColor = null;
-  emit('cancel');
+  emit('cancel', buildMeta(source, sessionKey));
   sessionHsv.value = derivePickerHsv(props.modelValue, null, { resetSession: true });
 }
 
@@ -129,10 +164,14 @@ function handleAreaUpdate(payload: SaturationValuePayload): void {
     alpha: props.modelValue.alpha,
   };
   sessionHsv.value = nextHsv;
-  emitLiveColor(hsvToColor(nextHsv, props.modelValue.space));
+  emitLiveColor(hsvToColor(nextHsv, props.modelValue.space), 'area');
 }
 
 function handleAreaCommit(payload: SaturationValuePayload): void {
+  // Ignore a delayed commit from area if another live source already superseded it
+  if (activeLiveSource !== null && activeLiveSource !== 'area') {
+    return;
+  }
   const nextHsv: HsvColor = {
     h: sessionHsv.value.h,
     s: payload.saturation,
@@ -142,9 +181,9 @@ function handleAreaCommit(payload: SaturationValuePayload): void {
   sessionHsv.value = nextHsv;
   const nextColor = hsvToColor(nextHsv, props.modelValue.space);
   if (!isSameColorValue(nextColor, props.modelValue)) {
-    emitLiveColor(nextColor);
+    emitLiveColor(nextColor, 'area');
   }
-  commitActiveLiveEdit();
+  commitActiveLiveEdit('area');
 }
 
 function handleHueUpdate(hue: number): void {
@@ -159,10 +198,13 @@ function handleHueUpdate(hue: number): void {
     props.modelValue.space === 'hsl'
       ? withHslChannel(props.modelValue, 'h', nextHue)
       : hsvToColor(nextHsv, props.modelValue.space);
-  emitLiveColor(nextColor);
+  emitLiveColor(nextColor, 'hue');
 }
 
 function handleHueCommit(hue: number): void {
+  if (activeLiveSource !== null && activeLiveSource !== 'hue') {
+    return;
+  }
   const nextHue = normalizeHue(hue);
   const nextHsv: HsvColor = {
     ...sessionHsv.value,
@@ -175,32 +217,35 @@ function handleHueCommit(hue: number): void {
       ? withHslChannel(props.modelValue, 'h', nextHue)
       : hsvToColor(nextHsv, props.modelValue.space);
   if (!isSameColorValue(nextColor, props.modelValue)) {
-    emitLiveColor(nextColor);
+    emitLiveColor(nextColor, 'hue');
   }
-  commitActiveLiveEdit();
+  commitActiveLiveEdit('hue');
 }
 
 function handleAlphaSliderUpdate(percent: number): void {
   // Alpha-only update: preserve Color.space and exact RGB/HSL channels without HSV conversion
   const nextColor = withColorAlpha(props.modelValue, percent / 100);
   sessionHsv.value = { ...sessionHsv.value, alpha: nextColor.alpha };
-  emitLiveColor(nextColor);
+  emitLiveColor(nextColor, 'alpha');
 }
 
 function handleAlphaSliderCommit(percent: number): void {
+  if (activeLiveSource !== null && activeLiveSource !== 'alpha') {
+    return;
+  }
   const nextColor = withColorAlpha(props.modelValue, percent / 100);
   sessionHsv.value = { ...sessionHsv.value, alpha: nextColor.alpha };
   if (!isSameColorValue(nextColor, props.modelValue)) {
-    emitLiveColor(nextColor);
+    emitLiveColor(nextColor, 'alpha');
   }
-  commitActiveLiveEdit();
+  commitActiveLiveEdit('alpha');
 }
 
 function handleAlphaNumberUpdate(percent: number): void {
   const nextColor = withColorAlpha(props.modelValue, percent / 100);
   sessionHsv.value = { ...sessionHsv.value, alpha: nextColor.alpha };
   if (!isSameColorValue(nextColor, props.modelValue)) {
-    emitCommittedColor(nextColor);
+    emitCommittedColor(nextColor, 'channel');
   }
 }
 
@@ -213,7 +258,7 @@ function handleSrgbChannelUpdate(channel: 'r' | 'g' | 'b', value: number): void 
     return;
   }
   sessionHsv.value = derivePickerHsv(nextColor, sessionHsv.value);
-  emitCommittedColor(nextColor);
+  emitCommittedColor(nextColor, 'channel');
 }
 
 function handleHslChannelUpdate(channel: 'h' | 's' | 'l', value: number): void {
@@ -225,7 +270,7 @@ function handleHslChannelUpdate(channel: 'h' | 's' | 'l', value: number): void {
     return;
   }
   sessionHsv.value = derivePickerHsv(nextColor, sessionHsv.value);
-  emitCommittedColor(nextColor);
+  emitCommittedColor(nextColor, 'channel');
 }
 
 function handleColorSpaceChange(targetSpace: ColorSpace): void {
@@ -235,7 +280,7 @@ function handleColorSpaceChange(targetSpace: ColorSpace): void {
   commitActiveLiveEdit();
   const converted = convertColorSpace(props.modelValue, targetSpace, sessionHsv.value.h);
   sessionHsv.value = derivePickerHsv(converted, sessionHsv.value);
-  emitCommittedColor(converted);
+  emitCommittedColor(converted, 'space');
 }
 
 function handleHexInput(event: Event): void {
@@ -276,7 +321,7 @@ function commitHexInput(): void {
   sessionHsv.value = derivePickerHsv(parsed, sessionHsv.value);
   hexInput.value = colorToHex(parsed);
   if (!isSameColorValue(parsed, props.modelValue)) {
-    emitCommittedColor(parsed);
+    emitCommittedColor(parsed, 'hex');
   }
 }
 
@@ -327,7 +372,7 @@ onBeforeUnmount(() => {
         :aria-label="`${label} の彩度と明度`"
         @update:sv="handleAreaUpdate"
         @commit="handleAreaCommit"
-        @cancel="cancelActiveLiveEdit"
+        @cancel="cancelActiveLiveEdit('area')"
       />
 
       <div class="ui-color-picker__slider-group">
@@ -347,7 +392,7 @@ onBeforeUnmount(() => {
           hide-range
           @update:model-value="handleHueUpdate"
           @commit="handleHueCommit"
-          @cancel="cancelActiveLiveEdit"
+          @cancel="cancelActiveLiveEdit('hue')"
         />
       </div>
 
@@ -369,7 +414,7 @@ onBeforeUnmount(() => {
           hide-range
           @update:model-value="handleAlphaSliderUpdate"
           @commit="handleAlphaSliderCommit"
-          @cancel="cancelActiveLiveEdit"
+          @cancel="cancelActiveLiveEdit('alpha')"
         />
       </div>
 

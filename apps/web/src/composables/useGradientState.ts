@@ -5,10 +5,9 @@ import {
   hsl,
   isColorStop,
   linearAngleDirection,
-  normalizeGradient,
   percentage,
-  setGradientKind,
   setRepeating as setCoreRepeating,
+  setGradientKind,
   srgb,
   updateStop,
   validateGradient,
@@ -18,7 +17,9 @@ import {
   type Gradient,
   type GradientKind,
   type GradientOperationError,
+  type GradientOperationFailure,
   type GradientOperationResult,
+  type GradientOperationSuccess,
   type GradientPosition,
   type GradientStop,
   type HorizontalPosition,
@@ -31,7 +32,7 @@ import {
 } from '@gradator/core';
 import { formatGradientFunctionName, serializeDeclaration, serializeGradient } from '@gradator/css';
 import { computed, getCurrentScope, onScopeDispose, readonly, ref, shallowRef } from 'vue';
-import { isSameColorValue } from '../lib/color-adapter.ts';
+import { isSameColorValue, normalizeHue, normalizeZero } from '../lib/color-adapter.ts';
 
 export interface GradientCommitEvent {
   readonly previous: Gradient;
@@ -44,12 +45,34 @@ export interface UseGradientStateOptions {
   readonly onCommit?: (event: GradientCommitEvent) => void;
 }
 
+export interface PendingTransactionInfo {
+  readonly id: number;
+  readonly operationKey: string;
+}
+
+export interface PendingTransactionMatcher {
+  readonly operationKey?: string;
+  readonly transactionId?: number;
+}
+
 export interface OperationApplyOptions {
   readonly commit?: boolean;
   readonly operationKey?: string;
+  readonly transactionId?: number;
   readonly reason?: string;
-  readonly normalize?: boolean;
 }
+
+export interface LiveEditOptions {
+  readonly commit?: boolean;
+  readonly operationKey?: string;
+  readonly transactionId?: number;
+}
+
+export interface GradientStateOperationSuccess extends GradientOperationSuccess<Gradient> {
+  readonly transactionId?: number;
+}
+
+export type GradientStateOperationResult = GradientStateOperationSuccess | GradientOperationFailure;
 
 function isSameUnitValue(
   a: Angle | Length | LengthPercentage | StopPosition | undefined,
@@ -238,8 +261,28 @@ export function createDefaultPocGradient(): Gradient {
 }
 
 interface PendingTransaction {
+  readonly id: number;
   readonly base: Gradient;
   readonly operationKey: string;
+}
+
+function matchesPendingTransaction(
+  tx: PendingTransaction,
+  target?: string | PendingTransactionMatcher,
+): boolean {
+  if (target === undefined) {
+    return true;
+  }
+  if (typeof target === 'string') {
+    return tx.operationKey === target;
+  }
+  if (target.transactionId !== undefined && tx.id !== target.transactionId) {
+    return false;
+  }
+  if (target.operationKey !== undefined && tx.operationKey !== target.operationKey) {
+    return false;
+  }
+  return true;
 }
 
 function extractColorStops(stops: readonly GradientStop[]): readonly ColorStop[] {
@@ -258,10 +301,12 @@ export function useGradientState(options?: UseGradientStateOptions) {
   const lastOperationError = shallowRef<GradientOperationError | null>(null);
   const commitCount = ref(0);
   const hasPendingCommit = ref(false);
+  const activeTransactionRef = shallowRef<PendingTransactionInfo | null>(null);
 
   const initialColorStop = extractColorStops(initial.stops)[0];
   const selectedStopId = ref<string | null>(initialColorStop?.id ?? null);
 
+  let nextTransactionId = 0;
   let pendingTransaction: PendingTransaction | null = null;
 
   const validation = computed(() => validateGradient(gradient.value));
@@ -303,23 +348,28 @@ export function useGradientState(options?: UseGradientStateOptions) {
     return null;
   });
 
+  function clearPendingState(): void {
+    pendingTransaction = null;
+    activeTransactionRef.value = null;
+    hasPendingCommit.value = false;
+  }
+
   function emitCommit(previous: Gradient, current: Gradient, reason: string): void {
     commitCount.value += 1;
     options?.onCommit?.({ previous, current, reason });
   }
 
   /**
-   * Commits any pending live transaction if the final value structurally
-   * differs from the transaction's starting snapshot. Safe to call repeatedly
-   * without double-firing.
+   * Commits the pending live transaction if it matches `target` (`operationKey`
+   * and/or `transactionId`) and structurally differs from its starting snapshot.
+   * Delayed commits from superseded or unrelated operations are ignored.
    */
-  function commitPending(reason?: string): boolean {
-    if (pendingTransaction === null) {
+  function commitPending(target?: string | PendingTransactionMatcher, reason?: string): boolean {
+    if (pendingTransaction === null || !matchesPendingTransaction(pendingTransaction, target)) {
       return false;
     }
     const { base, operationKey } = pendingTransaction;
-    pendingTransaction = null;
-    hasPendingCommit.value = false;
+    clearPendingState();
 
     const current = gradient.value;
     if (isSameGradient(base, current)) {
@@ -331,16 +381,16 @@ export function useGradientState(options?: UseGradientStateOptions) {
   }
 
   /**
-   * Cancels any pending live transaction and restores the starting snapshot
-   * without firing a commit (used on abnormal interruption like `pointercancel`).
+   * Cancels the pending live transaction and restores its starting snapshot
+   * only when `target` matches the currently active transaction (`operationKey`
+   * and/or `transactionId`). Stale cancels from other operations are ignored.
    */
-  function cancelPending(): boolean {
-    if (pendingTransaction === null) {
+  function cancelPending(target?: string | PendingTransactionMatcher): boolean {
+    if (pendingTransaction === null || !matchesPendingTransaction(pendingTransaction, target)) {
       return false;
     }
     const { base } = pendingTransaction;
-    pendingTransaction = null;
-    hasPendingCommit.value = false;
+    clearPendingState();
     lastOperationError.value = null;
 
     if (gradient.value !== base) {
@@ -349,14 +399,30 @@ export function useGradientState(options?: UseGradientStateOptions) {
     return true;
   }
 
+  /**
+   * Applies an immutable `@gradator/core` operation without running implicit
+   * whole-gradient normalization so untouched stops, channels, and geometry
+   * preserve both their values and object references.
+   */
   function applyOperation(
     operation: (current: Gradient) => GradientOperationResult<Gradient>,
     applyOptions?: OperationApplyOptions,
-  ): GradientOperationResult<Gradient> {
+  ): GradientStateOperationResult {
     const commit = applyOptions?.commit ?? true;
     const operationKey = applyOptions?.operationKey ?? applyOptions?.reason ?? 'update';
     const reason = applyOptions?.reason ?? operationKey;
-    const shouldNormalize = applyOptions?.normalize ?? true;
+    const requestedTxId = applyOptions?.transactionId;
+
+    // Reject stale live updates belonging to a superseded transaction
+    if (
+      !commit &&
+      requestedTxId !== undefined &&
+      (pendingTransaction === null ||
+        pendingTransaction.id !== requestedTxId ||
+        pendingTransaction.operationKey !== operationKey)
+    ) {
+      return { ok: true, gradient: gradient.value };
+    }
 
     // Flush any pending live edit before starting a different or discrete operation
     // so previous state never carries over into an unrelated transaction.
@@ -364,7 +430,10 @@ export function useGradientState(options?: UseGradientStateOptions) {
       pendingTransaction !== null &&
       (commit || pendingTransaction.operationKey !== operationKey)
     ) {
-      commitPending(pendingTransaction.operationKey);
+      commitPending(
+        { operationKey: pendingTransaction.operationKey, transactionId: pendingTransaction.id },
+        pendingTransaction.operationKey,
+      );
     }
 
     const current = gradient.value;
@@ -375,7 +444,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
     }
 
     lastOperationError.value = null;
-    const nextGradient = shouldNormalize ? normalizeGradient(result.gradient) : result.gradient;
+    const nextGradient = result.gradient;
 
     if (commit) {
       if (!isSameGradient(current, nextGradient)) {
@@ -386,7 +455,9 @@ export function useGradientState(options?: UseGradientStateOptions) {
     }
 
     if (pendingTransaction === null) {
-      pendingTransaction = { base: current, operationKey };
+      nextTransactionId += 1;
+      pendingTransaction = { id: nextTransactionId, base: current, operationKey };
+      activeTransactionRef.value = { id: nextTransactionId, operationKey };
       hasPendingCommit.value = true;
     }
 
@@ -394,10 +465,10 @@ export function useGradientState(options?: UseGradientStateOptions) {
       gradient.value = nextGradient;
     }
 
-    return { ok: true, gradient: gradient.value };
+    return { ok: true, gradient: gradient.value, transactionId: pendingTransaction.id };
   }
 
-  function setKind(kind: GradientKind): GradientOperationResult<Gradient> {
+  function setKind(kind: GradientKind): GradientStateOperationResult {
     return applyOperation(
       (current) =>
         kind === 'conic'
@@ -407,7 +478,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
     );
   }
 
-  function setRepeating(repeating: boolean): GradientOperationResult<Gradient> {
+  function setRepeating(repeating: boolean): GradientStateOperationResult {
     return applyOperation((current) => setCoreRepeating(current, repeating), {
       commit: true,
       operationKey: 'set-repeating',
@@ -417,27 +488,30 @@ export function useGradientState(options?: UseGradientStateOptions) {
 
   function setAngleDegrees(
     degrees: number,
-    editOptions?: { readonly commit?: boolean },
-  ): GradientOperationResult<Gradient> {
+    editOptions?: LiveEditOptions,
+  ): GradientStateOperationResult {
     const commit = editOptions?.commit ?? true;
+    const normalizedDegrees = normalizeHue(degrees);
+    const operationKey = editOptions?.operationKey ?? 'set-angle';
     return applyOperation(
       (current) => {
         if (current.kind === 'linear') {
           return setGradientKind(current, 'linear', {
-            direction: linearAngleDirection(angle(degrees, 'deg')),
+            direction: linearAngleDirection(angle(normalizedDegrees, 'deg')),
           });
         }
         if (current.kind === 'conic') {
           return setGradientKind(current, 'conic', {
-            angle: angle(degrees, 'deg'),
+            angle: angle(normalizedDegrees, 'deg'),
           });
         }
         return { ok: true, gradient: current };
       },
       {
         commit,
-        operationKey: 'set-angle',
-        reason: 'set-angle',
+        operationKey,
+        transactionId: editOptions?.transactionId,
+        reason: operationKey,
       },
     );
   }
@@ -445,28 +519,33 @@ export function useGradientState(options?: UseGradientStateOptions) {
   function setStopColor(
     stopId: string,
     color: Color,
-    editOptions?: { readonly commit?: boolean },
-  ): GradientOperationResult<Gradient> {
+    editOptions?: LiveEditOptions,
+  ): GradientStateOperationResult {
     const commit = editOptions?.commit ?? true;
+    const operationKey = editOptions?.operationKey ?? `stop-color:${stopId}`;
     return applyOperation((current) => updateStop(current, stopId, { color }), {
       commit,
-      operationKey: `stop-color:${stopId}`,
-      reason: `stop-color:${stopId}`,
+      operationKey,
+      transactionId: editOptions?.transactionId,
+      reason: operationKey,
     });
   }
 
   function setStopPosition(
     stopId: string,
     percentValue: number,
-    editOptions?: { readonly commit?: boolean },
-  ): GradientOperationResult<Gradient> {
+    editOptions?: LiveEditOptions,
+  ): GradientStateOperationResult {
     const commit = editOptions?.commit ?? true;
+    const normalizedPercent = normalizeZero(percentValue);
+    const operationKey = editOptions?.operationKey ?? `stop-position:${stopId}`;
     return applyOperation(
-      (current) => updateStop(current, stopId, { position: percentage(percentValue) }),
+      (current) => updateStop(current, stopId, { position: percentage(normalizedPercent) }),
       {
         commit,
-        operationKey: `stop-position:${stopId}`,
-        reason: `stop-position:${stopId}`,
+        operationKey,
+        transactionId: editOptions?.transactionId,
+        reason: operationKey,
       },
     );
   }
@@ -479,7 +558,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
 
   if (getCurrentScope()) {
     onScopeDispose(() => {
-      commitPending('dispose');
+      commitPending(undefined, 'dispose');
     });
   }
 
@@ -489,6 +568,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
     lastOperationError: computed(() => lastOperationError.value),
     commitCount: readonly(commitCount),
     hasPendingCommit: readonly(hasPendingCommit),
+    activeTransaction: computed(() => activeTransactionRef.value),
     validation,
     serialization,
     declaration,

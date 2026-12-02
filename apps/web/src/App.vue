@@ -10,13 +10,16 @@ import { getCssPackageInfo } from '@gradator/css';
 import { ConfigProvider } from 'reka-ui';
 import { computed, ref } from 'vue';
 import UiColorArea2d from './components/ui/UiColorArea2d.vue';
-import UiColorPicker from './components/ui/UiColorPicker.vue';
+import UiColorPicker, { type ColorPickerEventMeta } from './components/ui/UiColorPicker.vue';
 import UiDialog from './components/ui/UiDialog.vue';
 import UiNumberField from './components/ui/UiNumberField.vue';
 import UiSelect, { type UiSelectOption } from './components/ui/UiSelect.vue';
 import UiSlider from './components/ui/UiSlider.vue';
 import UiSwitch from './components/ui/UiSwitch.vue';
-import { useGradientState } from './composables/useGradientState.ts';
+import {
+  useGradientState,
+  type GradientStateOperationResult,
+} from './composables/useGradientState.ts';
 
 const coreInfo = getCorePackageInfo();
 const cssInfo = getCssPackageInfo();
@@ -41,6 +44,7 @@ const {
 } = useGradientState();
 
 const isInspectorOpen = ref(false);
+const activeTransactionIds = new Map<string, number>();
 
 const kindOptions: readonly UiSelectOption[] = coreInfo.supportedKinds.map((kind) => ({
   value: kind,
@@ -77,6 +81,30 @@ function getStopPositionPercent(stop: ColorStop): number {
   return 0;
 }
 
+function getStopColorOperationKey(stopId: string, meta?: ColorPickerEventMeta): string {
+  const targetStopId = meta?.sessionKey ?? stopId;
+  const source = meta?.source ?? 'color';
+  return `stop-color:${targetStopId}:${source}`;
+}
+
+function recordLiveTransaction(operationKey: string, result: GradientStateOperationResult): void {
+  if (result.ok && result.transactionId !== undefined) {
+    activeTransactionIds.set(operationKey, result.transactionId);
+  }
+}
+
+function commitOperation(operationKey: string): void {
+  const transactionId = activeTransactionIds.get(operationKey);
+  activeTransactionIds.delete(operationKey);
+  commitPending(transactionId !== undefined ? { operationKey, transactionId } : { operationKey });
+}
+
+function cancelOperation(operationKey: string): void {
+  const transactionId = activeTransactionIds.get(operationKey);
+  activeTransactionIds.delete(operationKey);
+  cancelPending(transactionId !== undefined ? { operationKey, transactionId } : { operationKey });
+}
+
 function handleKindChange(nextKind: string): void {
   if (isGradientKind(nextKind)) {
     setKind(nextKind);
@@ -84,31 +112,57 @@ function handleKindChange(nextKind: string): void {
 }
 
 function handleAngleSliderUpdate(nextDegrees: number): void {
-  setAngleDegrees(nextDegrees, { commit: false });
+  const result = setAngleDegrees(nextDegrees, { commit: false, operationKey: 'set-angle' });
+  recordLiveTransaction('set-angle', result);
 }
 
 function handleAngleSliderCommit(): void {
-  commitPending('set-angle');
+  commitOperation('set-angle');
+}
+
+function handleAngleSliderCancel(): void {
+  cancelOperation('set-angle');
 }
 
 function handleAngleNumberUpdate(nextDegrees: number): void {
   setAngleDegrees(nextDegrees, { commit: true });
 }
 
-function handleStopColorUpdate(stopId: string, nextColor: Color): void {
-  setStopColor(stopId, nextColor, { commit: false });
+function handleStopColorUpdate(
+  stopId: string,
+  nextColor: Color,
+  meta?: ColorPickerEventMeta,
+): void {
+  const targetStopId = meta?.sessionKey ?? stopId;
+  const operationKey = getStopColorOperationKey(stopId, meta);
+  const result = setStopColor(targetStopId, nextColor, { commit: false, operationKey });
+  recordLiveTransaction(operationKey, result);
 }
 
-function handleStopColorCommit(stopId: string): void {
-  commitPending(`stop-color:${stopId}`);
+function handleStopColorCommit(
+  stopId: string,
+  _nextColor: Color,
+  meta?: ColorPickerEventMeta,
+): void {
+  commitOperation(getStopColorOperationKey(stopId, meta));
+}
+
+function handleStopColorCancel(stopId: string, meta?: ColorPickerEventMeta): void {
+  cancelOperation(getStopColorOperationKey(stopId, meta));
 }
 
 function handleStopPositionUpdate(stopId: string, nextPercent: number): void {
-  setStopPosition(stopId, nextPercent, { commit: false });
+  const operationKey = `stop-position:${stopId}`;
+  const result = setStopPosition(stopId, nextPercent, { commit: false, operationKey });
+  recordLiveTransaction(operationKey, result);
 }
 
 function handleStopPositionCommit(stopId: string): void {
-  commitPending(`stop-position:${stopId}`);
+  commitOperation(`stop-position:${stopId}`);
+}
+
+function handleStopPositionCancel(stopId: string): void {
+  cancelOperation(`stop-position:${stopId}`);
 }
 </script>
 
@@ -238,7 +292,7 @@ function handleStopPositionCommit(stopId: string): void {
                 :aria-valuetext="`${Math.round(activeAngleValue)}度`"
                 @update:model-value="handleAngleSliderUpdate"
                 @commit="handleAngleSliderCommit"
-                @cancel="cancelPending"
+                @cancel="handleAngleSliderCancel"
               />
               <UiNumberField
                 id="gradient-angle-input"
@@ -275,9 +329,11 @@ function handleStopPositionCommit(stopId: string): void {
                   :model-value="stop.color"
                   :label="getStopLabel(stop, index)"
                   :session-key="stop.id"
-                  @update:model-value="handleStopColorUpdate(stop.id, $event)"
-                  @commit="handleStopColorCommit(stop.id)"
-                  @cancel="cancelPending"
+                  @update:model-value="
+                    (nextColor, meta) => handleStopColorUpdate(stop.id, nextColor, meta)
+                  "
+                  @commit="(nextColor, meta) => handleStopColorCommit(stop.id, nextColor, meta)"
+                  @cancel="(meta) => handleStopColorCancel(stop.id, meta)"
                 />
 
                 <div class="stop-row__slider">
@@ -290,7 +346,7 @@ function handleStopPositionCommit(stopId: string): void {
                     :aria-valuetext="`${Math.round(getStopPositionPercent(stop))}%`"
                     @update:model-value="handleStopPositionUpdate(stop.id, $event)"
                     @commit="handleStopPositionCommit(stop.id)"
-                    @cancel="cancelPending"
+                    @cancel="handleStopPositionCancel(stop.id)"
                   />
                 </div>
               </div>

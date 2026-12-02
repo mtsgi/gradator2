@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from 'reka-ui';
-import { computed, watch, type CSSProperties } from 'vue';
+import { computed, onBeforeUnmount, watch, type CSSProperties } from 'vue';
 
 interface UiSliderProps {
   modelValue: number;
@@ -35,18 +35,36 @@ const emit = defineEmits<{
 const sliderValues = computed(() => [props.modelValue]);
 
 let lastEmittedValue = props.modelValue;
-let pointerCanceled = false;
+let activePointerId: number | null = null;
+let canceledPointerId: number | null = null;
+let suppressCancelCommit = false;
 
 watch(
   () => props.modelValue,
   (nextValue) => {
     lastEmittedValue = nextValue;
   },
+  { flush: 'sync' },
+);
+
+watch(
+  () => props.disabled,
+  (isDisabled) => {
+    if (isDisabled && activePointerId !== null) {
+      canceledPointerId = activePointerId;
+      activePointerId = null;
+      suppressCancelCommit = true;
+      emit('cancel');
+      queueMicrotask(() => {
+        suppressCancelCommit = false;
+      });
+    }
+  },
 );
 
 function handleUpdate(values: number[] | undefined): void {
   const next = values?.[0];
-  if (next === undefined || !Number.isFinite(next) || pointerCanceled) {
+  if (next === undefined || !Number.isFinite(next) || suppressCancelCommit) {
     return;
   }
   if (Object.is(next, lastEmittedValue)) {
@@ -57,8 +75,8 @@ function handleUpdate(values: number[] | undefined): void {
 }
 
 function handleValueCommit(values: number[]): void {
-  if (pointerCanceled) {
-    pointerCanceled = false;
+  if (suppressCancelCommit) {
+    suppressCancelCommit = false;
     return;
   }
   const next = values[0];
@@ -74,46 +92,160 @@ function handleValueCommit(values: number[]): void {
   emit('commit', next);
 }
 
-function handlePointerDown(): void {
-  pointerCanceled = false;
-}
-
-function handlePointerCancel(): void {
+function handlePointerDownCapture(event: PointerEvent): void {
   if (props.disabled) {
     return;
   }
-  pointerCanceled = true;
-  emit('cancel');
+  if (activePointerId !== null && event.pointerId !== activePointerId) {
+    // Ignore secondary pointers while a drag is already active (multi-touch)
+    event.stopPropagation();
+    return;
+  }
+  suppressCancelCommit = false;
+  if (canceledPointerId === event.pointerId) {
+    canceledPointerId = null;
+  }
+  activePointerId = event.pointerId;
 }
+
+function handlePointerMoveCapture(event: PointerEvent): void {
+  if (activePointerId !== null && event.pointerId !== activePointerId) {
+    event.stopPropagation();
+  }
+}
+
+function handlePointerUpCapture(event: PointerEvent): void {
+  if (activePointerId !== null && event.pointerId !== activePointerId) {
+    event.stopPropagation();
+    return;
+  }
+  if (event.pointerId === activePointerId) {
+    activePointerId = null;
+  }
+}
+
+function handlePointerCancelCapture(event: PointerEvent): void {
+  if (props.disabled) {
+    return;
+  }
+  if (activePointerId !== null && event.pointerId !== activePointerId) {
+    event.stopPropagation();
+    return;
+  }
+  if (activePointerId === null) {
+    return;
+  }
+
+  const pointerId = activePointerId;
+  activePointerId = null;
+  canceledPointerId = pointerId;
+  suppressCancelCommit = true;
+
+  const target = event.target;
+  if (target instanceof HTMLElement) {
+    try {
+      if (target.hasPointerCapture(pointerId)) {
+        target.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // Ignore when capture is not held (e.g. synthetic events)
+    }
+  }
+
+  emit('cancel');
+
+  // Reka UI Slider only emits `valueCommit` on `lostpointercapture` when the
+  // current value still differs from the value at `pointerdown`. Because parent
+  // cancel reverts `modelValue`, `valueCommit` often never fires; reset the
+  // suppression flag on the next microtask so subsequent keyboard/pointer input
+  // is never swallowed.
+  queueMicrotask(() => {
+    suppressCancelCommit = false;
+  });
+}
+
+function handleLostPointerCaptureCapture(event: PointerEvent): void {
+  if (event.pointerId === canceledPointerId) {
+    canceledPointerId = null;
+    // Allow Reka SliderImpl's `onLostpointercapture` to run so it cleans up its
+    // internal `slidingPointerIds`, while suppressing any synchronous `valueCommit`.
+    suppressCancelCommit = true;
+    queueMicrotask(() => {
+      suppressCancelCommit = false;
+    });
+    return;
+  }
+  if (activePointerId !== null && event.pointerId !== activePointerId) {
+    event.stopPropagation();
+    return;
+  }
+  if (event.pointerId === activePointerId) {
+    activePointerId = null;
+  }
+}
+
+function handleKeyDownCapture(): void {
+  // Never carry over pointercancel suppression into keyboard interactions.
+  suppressCancelCommit = false;
+}
+
+function handleFocusOut(): void {
+  suppressCancelCommit = false;
+}
+
+onBeforeUnmount(() => {
+  if (activePointerId !== null) {
+    activePointerId = null;
+    emit('commit', props.modelValue);
+  }
+});
 </script>
 
 <template>
-  <SliderRoot
-    :model-value="sliderValues"
-    :min="min"
-    :max="max"
-    :step="step"
-    :disabled="disabled"
-    class="ui-slider"
-    @update:model-value="handleUpdate"
-    @value-commit="handleValueCommit"
-    @pointerdown="handlePointerDown"
-    @pointercancel="handlePointerCancel"
+  <div
+    class="ui-slider-host"
+    @pointerdown.capture="handlePointerDownCapture"
+    @pointermove.capture="handlePointerMoveCapture"
+    @pointerup.capture="handlePointerUpCapture"
+    @pointercancel.capture="handlePointerCancelCapture"
+    @lostpointercapture.capture="handleLostPointerCaptureCapture"
+    @keydown.capture="handleKeyDownCapture"
+    @focusout="handleFocusOut"
   >
-    <SliderTrack class="ui-slider__track" :class="{ 'checkerboard-bg': checkerboard }">
-      <span
-        v-if="trackStyle"
-        class="ui-slider__track-overlay"
-        :style="trackStyle"
-        aria-hidden="true"
+    <SliderRoot
+      :model-value="sliderValues"
+      :min="min"
+      :max="max"
+      :step="step"
+      :disabled="disabled"
+      class="ui-slider"
+      @update:model-value="handleUpdate"
+      @value-commit="handleValueCommit"
+    >
+      <SliderTrack class="ui-slider__track" :class="{ 'checkerboard-bg': checkerboard }">
+        <span
+          v-if="trackStyle"
+          class="ui-slider__track-overlay"
+          :style="trackStyle"
+          aria-hidden="true"
+        />
+        <SliderRange v-if="!hideRange" class="ui-slider__range" />
+      </SliderTrack>
+      <SliderThumb
+        class="ui-slider__thumb"
+        :aria-label="ariaLabel"
+        :aria-valuetext="ariaValuetext"
       />
-      <SliderRange v-if="!hideRange" class="ui-slider__range" />
-    </SliderTrack>
-    <SliderThumb class="ui-slider__thumb" :aria-label="ariaLabel" :aria-valuetext="ariaValuetext" />
-  </SliderRoot>
+    </SliderRoot>
+  </div>
 </template>
 
 <style scoped>
+.ui-slider-host {
+  display: block;
+  width: 100%;
+}
+
 .ui-slider {
   position: relative;
   display: flex;

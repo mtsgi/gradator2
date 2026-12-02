@@ -30,7 +30,7 @@ export interface ColorToHexOptions {
 export type SrgbEditableChannel = 'r' | 'g' | 'b';
 export type HslEditableChannel = 'h' | 's' | 'l';
 
-function normalizeZero(value: number): number {
+export function normalizeZero(value: number): number {
   return value === 0 ? 0 : value;
 }
 
@@ -44,13 +44,28 @@ export function clampChannel(value: number, min: number, max: number): number {
 
 /**
  * Wraps a hue angle in degrees into the half-open interval `[0, 360)` expected
- * by `@gradator/core` validation (so `360` becomes `0` and `-0` becomes `0`).
+ * by `@gradator/core` validation, preserving exact floating-point precision
+ * for values already within `[0, 360)` and positive remainders (matching
+ * `@gradator/core`'s `wrapPeriodic`).
  */
 export function normalizeHue(hue: number): number {
   if (!Number.isFinite(hue)) {
     return 0;
   }
-  const wrapped = ((hue % 360) + 360) % 360;
+  if (hue === 0) {
+    return 0;
+  }
+  if (hue > 0 && hue < 360) {
+    return hue;
+  }
+  const remainder = hue % 360;
+  if (remainder === 0) {
+    return 0;
+  }
+  if (remainder > 0) {
+    return remainder >= 360 ? 0 : remainder;
+  }
+  const wrapped = remainder + 360;
   return wrapped >= 360 || wrapped === 0 ? 0 : wrapped;
 }
 
