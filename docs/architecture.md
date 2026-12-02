@@ -54,6 +54,26 @@ Gradator 2のビジュアルエディタです。
 
 GradientのルールをVueコンポーネント側へ重複実装せず、`core`と`css`の公開APIを利用します。
 
+UI基盤の構成と設計方針:
+
+- **Reka UI の採用方針（Stable プリミティブ限定）**: `reka-ui` 2.12.x（通常 VDOM エントリーポイント）の **Stable プリミティブ**（`ConfigProvider` / `Slider` / `NumberField` / `Select` / `Switch` / `Popover` / `Dialog`）を `apps/web/src/components/ui/` の薄いラッパー群で利用します。Reka UI 2.12 時点で Alpha ステータスである Color 系プリミティブ（`ColorArea` / `ColorSlider` / `ColorField` / `ColorSwatch`）は採用を見送り、Stable プリミティブと独自 2D HSV カラーエリア（`UiColorArea2d`）を組み合わせて `UiColorPicker` を構成します（将来の Stable 昇格・メジャー更新時の再評価は許容）。Stop 編集トラックなど Gradient 固有の操作系も必要に応じて独自コンポーネントとします。
+- **CSS Custom Properties によるデザイントークン**: `apps/web/src/styles/tokens.css` と `base.css` にサーフェス階層・境界線・テキスト・アクセント・フォーカスリング・状態色・余白・角丸・`z-index`・タッチターゲット最小サイズ（`44px`）・`prefers-reduced-motion` 対応をセマンティックトークンとして集約します。
+- **色モデル変換アダプタ（`apps/web/src/lib/color-adapter.ts`）**:
+  - `@gradator/core` の `Color`（`srgb` / `hsl`）と UI 編集表現（2D HSV・HEX・表示用 CSS 文字列）の相互変換を担当します。
+  - 原則として RGB / HSL / HSV チャンネルの整数丸めは行わずモデルの数値精度を保持し、整数丸めは HEX 出力や UI 表示境界のみに限定します。
+  - 編集対象 stop の `Color.space`（`srgb` / `hsl`）を書き戻し時も保持し、色空間の変更は明示的な UI 操作のみで行います。
+  - Alpha のみの変更は HSV 等への色空間変換を行わず元の色空間と各色チャンネルをそのまま維持します。未変更の HEX 入力での Enter / blur や数値フィールドの未編集 blur でも不要な量子化や更新を発生させません。
+  - HSL モデルでは無彩色（`s = 0` や `l = 0 / 100`）でもモデルに明示された `h` を尊重し、sRGB の無彩色では編集セッション中の Hue を、黒色（`v = 0`）付近では HSV 編集セッション中の Saturation を保持します。別 Stop への切替や外部からのモデル更新時はセッション状態を明示同期します。
+  - `h` の `[0, 360)` 周期正規化とチャンネルクランプにより、色編集に起因する不正値や色チャンネル警告を発生させないことを保証します（Gradient 全体の順序警告や repeating 間隔警告等の有無は `validateGradient()` の責務です）。
+- **`shallowRef` による immutable 状態管理と `live` / `commit` 境界（`apps/web/src/composables/useGradientState.ts`）**:
+  - `shallowRef<Gradient>` を単一の真実源とし、公開時はディープ Proxy 化を避ける `computed` 経由で生の immutable スナップショットを返します。`validation` / `serialization` / `declaration` / `functionName` 等の派生状態も `computed` で導出します。
+  - `applyOperation()` では Gradient 全体の暗黙正規化を行わず、正規化は編集対象フィールド（角度・色チャンネル・`-0` 等）に限定することで、編集対象外の Stop やジオメトリの値・オブジェクト参照を保持します。
+  - ドラッグ中の連続更新（`live`）と確定操作（`commit`）を分離し、将来の Undo / Redo 履歴管理へ接続できる薄い `onCommit` フックを備えます。各操作セッション（ジェスチャ ID）は `operationKey` と単調増加する `transactionId` に対応付けて `live` 更新・`commit`・`cancel` のすべてへ伝播し、別操作・古い操作からの遅延 `live` 更新や `commit` / `cancel` が現在のトランザクションを再開・確定・取消しないようにします。確定時は参照比較だけでなく構造的な値等価（`isSameGradient()`）を判定し、開始時と同値へ戻った操作は no-op として不要な commit を発火しません。
+  - `pointerup` は 1 回だけ確定、`pointercancel` は開始前スナップショットへ取消復元、`lostpointercapture` は未終了ドラッグのみ 1 回確定、Popover 閉鎖・アンマウント・別操作開始時は保留中操作を自動確定するライフサイクルを徹底し、二重発火・次操作への状態持ち越し・マルチタッチでのアクティブポインター上書きを防ぎます。
+- **アクセシビリティ・キーボード・タッチ・モバイル幅**:
+  - 2D HSV エリアは 2D ポインター/タッチ操作・2D キーボード操作に加え、彩度・明度それぞれを独立して操作できるネイティブ `<input type="range">` を併設し、ARIA 属性・`disabled` 状態・`:focus-visible` フォーカスリングを確保します。
+  - モバイル幅（375px）では 1 カラムレイアウト、Popover の衝突回避とビューポート内収まり、`touch-action: none`、十分なタップ領域（44px）を確保します。
+
 ## データフロー
 
 ```text
@@ -177,9 +197,10 @@ interface ConicGradient extends GradientBase<ConicGradientStop> {
 - **Toolchain**: Vite+ 1.x（Vite 8.x、Vitest 5.x、Oxlint、Oxfmt、tsdown、Vite Task）
 - **TypeScript**: TypeScript 7.0.x
 - **Web (`apps/web`)**:
-  - Vue 3.5 stable（Composition API / `<script setup>`）、`@vitejs/plugin-vue`
-  - 素のCSS + CSS Custom Properties（Tailwind CSS / UnoCSSは使用しない）
-  - `ref` / `computed` とcomposableを中心とした状態管理（Pinia / Nuxtは使用しない）
+  - Vue 3.5 stable（Composition API / `<script setup>`）、通常 Virtual DOM、`@vitejs/plugin-vue`（Vapor / Vize は不採用）
+  - Reka UI 2.12.x（Stable プリミティブ・通常エントリーポイント。Alpha 段階の Color 系プリミティブは見送り）
+  - 素のCSS + CSS Custom Properties によるデザイントークン（Tailwind CSS / UnoCSS は使用しない）
+  - `shallowRef` / `computed` と composable を中心とした immutable スナップショット状態管理（Pinia / Nuxt は使用しない）
   - 永続化は `localStorage` を利用し、backendを持たないstatic web applicationとして動作させる
 - **Libraries (`@gradator/core`, `@gradator/css`)**:
   - Pure TypeScript、ESM出力 + TypeScript declaration出力（`vp pack` / tsdown）

@@ -34,7 +34,7 @@ gradator2/
 - **Runtime / Package Manager**: Node.js 26 LTS / npm 12（npm Workspaces）
 - **Toolchain**: Vite+ 1.x（Vite 8.x / Rolldown / tsdown / Vite Task）
 - **Language**: TypeScript 7.0.x
-- **Web (`apps/web`)**: Vue 3.5（Composition API / `<script setup>`）、`@vitejs/plugin-vue`、素のCSS + CSS Custom Properties
+- **Web (`apps/web`)**: Vue 3.5（Composition API / `<script setup>`）、通常 Virtual DOM、`@vitejs/plugin-vue`、Reka UI 2.12.x（Stable プリミティブ・通常エントリーポイント）、素のCSS + CSS Custom Properties、`shallowRef` / `computed` / composable による状態管理
 - **Libraries (`@gradator/core`, `@gradator/css`)**: Pure TypeScript、ESM、`vp pack`（tsdown）によるバンドルと型定義（`.d.mts`）出力
 - **Test / Quality**: Vitest 5.x、Playwright、Oxlint、Oxfmt
 
