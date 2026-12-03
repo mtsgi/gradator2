@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Check, ChevronDown } from '@lucide/vue';
 import {
   SelectContent,
   SelectIcon,
@@ -49,7 +50,9 @@ function handleUpdate(value: unknown): void {
   <SelectRoot :model-value="modelValue" :disabled="disabled" @update:model-value="handleUpdate">
     <SelectTrigger :id="id" class="ui-select__trigger" :aria-label="ariaLabel">
       <SelectValue :placeholder="placeholder" />
-      <SelectIcon class="ui-select__icon" aria-hidden="true">▾</SelectIcon>
+      <SelectIcon class="ui-select__icon" aria-hidden="true">
+        <ChevronDown :size="16" class="ui-icon" aria-hidden="true" />
+      </SelectIcon>
     </SelectTrigger>
 
     <SelectPortal>
@@ -69,7 +72,7 @@ function handleUpdate(value: unknown): void {
           >
             <SelectItemText>{{ option.label }}</SelectItemText>
             <SelectItemIndicator class="ui-select__indicator" aria-hidden="true">
-              ✓
+              <Check :size="16" class="ui-icon" aria-hidden="true" />
             </SelectItemIndicator>
           </SelectItem>
         </SelectViewport>
@@ -109,8 +112,9 @@ function handleUpdate(value: unknown): void {
 }
 
 .ui-select__icon {
+  display: inline-flex;
+  align-items: center;
   color: var(--color-text-muted);
-  font-size: var(--text-xs);
 }
 </style>
 
@@ -157,7 +161,8 @@ function handleUpdate(value: unknown): void {
 }
 
 .ui-select__indicator {
-  font-size: var(--text-xs);
+  display: inline-flex;
+  align-items: center;
   color: var(--color-accent);
 }
 </style>

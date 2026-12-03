@@ -8,14 +8,15 @@ Gradator 2のビジュアルエディタです。Dark Studio / Graphite を基�
 
 ![デスクトップ 16:9 / 30deg / Repeating 有効時](../../docs/images/linear-editor-repeating-16-9.png)
 
-| モバイル（375px / Gradient タブ）                                              | モバイル（375px / 色タブ）                                           |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| ![モバイル Gradient タブ](../../docs/images/linear-editor-mobile-gradient.png) | ![モバイル 色タブ](../../docs/images/linear-editor-mobile-color.png) |
+| モバイル（375px / Gradient タブ）                                              | モバイル（375px / Stops タブ）                                           | モバイル（375px / 色タブ）                                           |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| ![モバイル Gradient タブ](../../docs/images/linear-editor-mobile-gradient.png) | ![モバイル Stops タブ](../../docs/images/linear-editor-mobile-stops.png) | ![モバイル 色タブ](../../docs/images/linear-editor-mobile-color.png) |
 
 ## 技術スタック
 
 - Vue 3.5（Composition API / `<script setup>`）、通常 Virtual DOM、`@vitejs/plugin-vue`
 - Reka UI 2.12.x（Stable プリミティブ・通常エントリーポイント）
+- Lucide Icons（`@lucide/vue` 1.x、必要なアイコンのみ named import）
 - TypeScript 7.0.x / Vite+（Vite 8.x）
 - 素のCSS + CSS Custom Properties（Dark Studio / Graphite デザイントークン）
 - `shallowRef` / `computed` / composable を中心とした immutable 状態管理

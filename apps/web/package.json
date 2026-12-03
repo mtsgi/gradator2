@@ -11,6 +11,7 @@
   "dependencies": {
     "@gradator/core": "^0.1.0",
     "@gradator/css": "^0.1.0",
+    "@lucide/vue": "^1.87.0",
     "reka-ui": "^2.12.0",
     "vue": "~3.5.46"
   },

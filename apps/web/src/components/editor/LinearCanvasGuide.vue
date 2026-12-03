@@ -80,7 +80,8 @@ const LINE_HIT_STROKE_HALF_WIDTH = 9;
 
 const svgRef = ref<SVGSVGElement | null>(null);
 let activeInteraction: ActiveCanvasInteraction | null = null;
-let removeLineFallbackListeners: (() => void) | null = null;
+let removePointerFallbackListeners: (() => void) | null = null;
+let lastHandledPointerEvent: PointerEvent | null = null;
 
 const resolvedAngle = computed(() =>
   resolveLinearAngleDegrees(props.direction, props.previewRect.width, props.previewRect.height),
@@ -149,6 +150,16 @@ function getStagePoint(event: PointerEvent): Point2D | null {
   };
 }
 
+function focusWithoutScroll(el: Element): void {
+  if (el instanceof SVGElement || el instanceof HTMLElement) {
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+  }
+}
+
 function setCaptureSafely(el: Element, pointerId: number): boolean {
   try {
     el.setPointerCapture(pointerId);
@@ -168,32 +179,43 @@ function releaseCaptureSafely(el: Element, pointerId: number): void {
   }
 }
 
-function clearLineFallbackListeners(): void {
-  if (removeLineFallbackListeners !== null) {
-    removeLineFallbackListeners();
-    removeLineFallbackListeners = null;
+function clearPointerFallbackListeners(): void {
+  if (removePointerFallbackListeners !== null) {
+    removePointerFallbackListeners();
+    removePointerFallbackListeners = null;
   }
 }
 
-function attachLineFallbackListeners(pointerId: number): void {
-  clearLineFallbackListeners();
+function attachPointerFallbackListeners(pointerId: number): void {
+  clearPointerFallbackListeners();
   if (typeof window === 'undefined') {
     return;
   }
-  const onWindowEnd = (event: PointerEvent): void => {
-    if (event.pointerId !== pointerId) {
+  const onWindowMove = (event: PointerEvent): void => {
+    if (event === lastHandledPointerEvent || event.pointerId !== pointerId) {
       return;
     }
-    if (activeInteraction?.kind === 'line-tap' && activeInteraction.pointerId === pointerId) {
-      activeInteraction = null;
-    }
-    clearLineFallbackListeners();
+    processPointerMove(event);
   };
-  window.addEventListener('pointerup', onWindowEnd, false);
-  window.addEventListener('pointercancel', onWindowEnd, false);
-  removeLineFallbackListeners = () => {
-    window.removeEventListener('pointerup', onWindowEnd, false);
-    window.removeEventListener('pointercancel', onWindowEnd, false);
+  const onWindowUp = (event: PointerEvent): void => {
+    if (event === lastHandledPointerEvent || event.pointerId !== pointerId) {
+      return;
+    }
+    processPointerUp(event);
+  };
+  const onWindowCancel = (event: PointerEvent): void => {
+    if (event === lastHandledPointerEvent || event.pointerId !== pointerId) {
+      return;
+    }
+    processPointerCancel(event);
+  };
+  window.addEventListener('pointermove', onWindowMove, false);
+  window.addEventListener('pointerup', onWindowUp, false);
+  window.addEventListener('pointercancel', onWindowCancel, false);
+  removePointerFallbackListeners = () => {
+    window.removeEventListener('pointermove', onWindowMove, false);
+    window.removeEventListener('pointerup', onWindowUp, false);
+    window.removeEventListener('pointercancel', onWindowCancel, false);
   };
 }
 
@@ -201,26 +223,30 @@ function handleAnglePointerDown(event: PointerEvent): void {
   if (event.button !== 0 && event.pointerType === 'mouse') {
     return;
   }
+  event.stopPropagation();
   if (activeInteraction !== null) {
     return;
   }
   event.preventDefault();
-  event.stopPropagation();
 
   const target = event.currentTarget as Element;
-  setCaptureSafely(target, event.pointerId);
-  if (target instanceof SVGElement || target instanceof HTMLElement) {
-    target.focus();
-  }
+  // Capture on the static SVG container so DOM updates never interrupt capture
+  const captureEl = svgRef.value ?? target;
+  const captured = setCaptureSafely(captureEl, event.pointerId);
+  focusWithoutScroll(target);
 
   activeInteraction = {
     kind: 'angle',
     pointerId: event.pointerId,
     gestureId: createGestureId(),
-    captureEl: target,
+    captureEl,
     lastValue: resolvedAngle.value,
     hasLiveUpdate: false,
   };
+
+  if (!captured) {
+    attachPointerFallbackListeners(event.pointerId);
+  }
 }
 
 function handleAnglePointerMove(event: PointerEvent): void {
@@ -253,6 +279,7 @@ function handleAnglePointerUp(event: PointerEvent): void {
   }
   const finished = activeInteraction;
   activeInteraction = null;
+  clearPointerFallbackListeners();
   releaseCaptureSafely(finished.captureEl, finished.pointerId);
   if (finished.hasLiveUpdate) {
     emit('commit:angle', finished.lastValue, finished.gestureId);
@@ -269,6 +296,7 @@ function handleAnglePointerCancel(event: PointerEvent): void {
   }
   const canceled = activeInteraction;
   activeInteraction = null;
+  clearPointerFallbackListeners();
   releaseCaptureSafely(canceled.captureEl, canceled.pointerId);
   if (canceled.hasLiveUpdate) {
     emit('cancel:angle', canceled.gestureId);
@@ -285,6 +313,7 @@ function handleAngleLostPointerCapture(event: PointerEvent): void {
   }
   const finished = activeInteraction;
   activeInteraction = null;
+  clearPointerFallbackListeners();
   if (finished.hasLiveUpdate) {
     emit('commit:angle', finished.lastValue, finished.gestureId);
   }
@@ -323,29 +352,35 @@ function handleStopPointerDown(stop: StopHandleViewModel, event: PointerEvent): 
   if (event.button !== 0 && event.pointerType === 'mouse') {
     return;
   }
+  event.stopPropagation();
   if (activeInteraction !== null) {
     return;
   }
   event.preventDefault();
-  event.stopPropagation();
 
   emit('select:stop', stop.id);
 
   const target = event.currentTarget as Element;
-  setCaptureSafely(target, event.pointerId);
-  if (target instanceof SVGElement || target instanceof HTMLElement) {
-    target.focus();
-  }
+  // Capture on the static SVG container rather than the <g> handle because
+  // selecting or crossing stops reorders <g> children in the DOM via insertBefore,
+  // which would otherwise drop pointer capture mid-drag.
+  const captureEl = svgRef.value ?? target;
+  const captured = setCaptureSafely(captureEl, event.pointerId);
+  focusWithoutScroll(target);
 
   activeInteraction = {
     kind: 'stop',
     stopId: stop.id,
     pointerId: event.pointerId,
     gestureId: createGestureId(),
-    captureEl: target,
+    captureEl,
     lastValue: stop.percent,
     hasLiveUpdate: false,
   };
+
+  if (!captured) {
+    attachPointerFallbackListeners(event.pointerId);
+  }
 }
 
 function handleStopPointerMove(event: PointerEvent): void {
@@ -378,6 +413,7 @@ function handleStopPointerUp(event: PointerEvent): void {
   }
   const finished = activeInteraction;
   activeInteraction = null;
+  clearPointerFallbackListeners();
   releaseCaptureSafely(finished.captureEl, finished.pointerId);
   if (finished.hasLiveUpdate) {
     emit('commit:stopPosition', finished.stopId, finished.lastValue, finished.gestureId);
@@ -394,6 +430,7 @@ function handleStopPointerCancel(event: PointerEvent): void {
   }
   const canceled = activeInteraction;
   activeInteraction = null;
+  clearPointerFallbackListeners();
   releaseCaptureSafely(canceled.captureEl, canceled.pointerId);
   if (canceled.hasLiveUpdate) {
     emit('cancel:stopPosition', canceled.stopId, canceled.gestureId);
@@ -410,6 +447,7 @@ function handleStopLostPointerCapture(event: PointerEvent): void {
   }
   const finished = activeInteraction;
   activeInteraction = null;
+  clearPointerFallbackListeners();
   if (finished.hasLiveUpdate) {
     emit('commit:stopPosition', finished.stopId, finished.lastValue, finished.gestureId);
   }
@@ -460,25 +498,27 @@ function handleLinePointerDown(event: PointerEvent): void {
   if (event.button !== 0 && event.pointerType === 'mouse') {
     return;
   }
+  event.stopPropagation();
   if (activeInteraction !== null) {
     return;
   }
-  event.stopPropagation();
 
   const target = event.currentTarget as Element;
-  const captured = setCaptureSafely(target, event.pointerId);
-  if (!captured) {
-    attachLineFallbackListeners(event.pointerId);
-  }
+  const captureEl = svgRef.value ?? target;
+  const captured = setCaptureSafely(captureEl, event.pointerId);
 
   activeInteraction = {
     kind: 'line-tap',
     pointerId: event.pointerId,
-    captureEl: target,
+    captureEl,
     startX: event.clientX,
     startY: event.clientY,
     moved: false,
   };
+
+  if (!captured) {
+    attachPointerFallbackListeners(event.pointerId);
+  }
 }
 
 function handleLinePointerMove(event: PointerEvent): void {
@@ -508,7 +548,7 @@ function handleLinePointerUp(event: PointerEvent): void {
   }
   const tap = activeInteraction;
   activeInteraction = null;
-  clearLineFallbackListeners();
+  clearPointerFallbackListeners();
   releaseCaptureSafely(tap.captureEl, tap.pointerId);
 
   const releaseDist = Math.hypot(event.clientX - tap.startX, event.clientY - tap.startY);
@@ -541,7 +581,7 @@ function handleLinePointerCancel(event: PointerEvent): void {
   ) {
     const tap = activeInteraction;
     activeInteraction = null;
-    clearLineFallbackListeners();
+    clearPointerFallbackListeners();
     releaseCaptureSafely(tap.captureEl, tap.pointerId);
   }
 }
@@ -553,12 +593,79 @@ function handleLineLostPointerCapture(event: PointerEvent): void {
     activeInteraction.pointerId === event.pointerId
   ) {
     activeInteraction = null;
-    clearLineFallbackListeners();
+    clearPointerFallbackListeners();
+  }
+}
+
+function processPointerMove(event: PointerEvent): void {
+  if (activeInteraction === null) {
+    return;
+  }
+  if (activeInteraction.kind === 'angle') {
+    handleAnglePointerMove(event);
+  } else if (activeInteraction.kind === 'stop') {
+    handleStopPointerMove(event);
+  } else {
+    handleLinePointerMove(event);
+  }
+}
+
+function processPointerUp(event: PointerEvent): void {
+  if (activeInteraction === null) {
+    return;
+  }
+  if (activeInteraction.kind === 'angle') {
+    handleAnglePointerUp(event);
+  } else if (activeInteraction.kind === 'stop') {
+    handleStopPointerUp(event);
+  } else {
+    handleLinePointerUp(event);
+  }
+}
+
+function processPointerCancel(event: PointerEvent): void {
+  if (activeInteraction === null) {
+    return;
+  }
+  if (activeInteraction.kind === 'angle') {
+    handleAnglePointerCancel(event);
+  } else if (activeInteraction.kind === 'stop') {
+    handleStopPointerCancel(event);
+  } else {
+    handleLinePointerCancel(event);
+  }
+}
+
+function handleSvgPointerMove(event: PointerEvent): void {
+  lastHandledPointerEvent = event;
+  processPointerMove(event);
+}
+
+function handleSvgPointerUp(event: PointerEvent): void {
+  lastHandledPointerEvent = event;
+  processPointerUp(event);
+}
+
+function handleSvgPointerCancel(event: PointerEvent): void {
+  lastHandledPointerEvent = event;
+  processPointerCancel(event);
+}
+
+function handleSvgLostPointerCapture(event: PointerEvent): void {
+  if (activeInteraction === null) {
+    return;
+  }
+  if (activeInteraction.kind === 'angle') {
+    handleAngleLostPointerCapture(event);
+  } else if (activeInteraction.kind === 'stop') {
+    handleStopLostPointerCapture(event);
+  } else {
+    handleLineLostPointerCapture(event);
   }
 }
 
 onBeforeUnmount(() => {
-  clearLineFallbackListeners();
+  clearPointerFallbackListeners();
   if (activeInteraction === null) {
     return;
   }
@@ -582,6 +689,10 @@ onBeforeUnmount(() => {
     :height="stageHeight"
     data-testid="linear-canvas-guide"
     aria-label="linear-gradient 編集ガイド"
+    @pointermove="handleSvgPointerMove"
+    @pointerup="handleSvgPointerUp"
+    @pointercancel="handleSvgPointerCancel"
+    @lostpointercapture="handleSvgLostPointerCapture"
   >
     <!-- Exterior dashed extension segments (outside preview rectangle) -->
     <line
@@ -658,10 +769,7 @@ onBeforeUnmount(() => {
       class="linear-guide__hit-line"
       data-testid="canvas-direction-hit-line"
       @pointerdown="handleLinePointerDown"
-      @pointermove="handleLinePointerMove"
-      @pointerup="handleLinePointerUp"
-      @pointercancel="handleLinePointerCancel"
-      @lostpointercapture="handleLineLostPointerCapture"
+      @contextmenu.prevent
     />
 
     <!-- Square colored stop handles (circular 18px hit target disjoint from 40px-offset angle handle) -->
@@ -681,10 +789,8 @@ onBeforeUnmount(() => {
       :data-selected="handle.isSelected ? 'true' : 'false'"
       :data-testid="`canvas-stop-handle-${handle.id}`"
       @pointerdown="handleStopPointerDown(handle, $event)"
-      @pointermove="handleStopPointerMove"
-      @pointerup="handleStopPointerUp"
-      @pointercancel="handleStopPointerCancel"
-      @lostpointercapture="handleStopLostPointerCapture"
+      @touchstart.prevent
+      @contextmenu.prevent
       @keydown="handleStopKeyDown(handle, $event)"
     >
       <circle :r="CANVAS_HANDLE_HIT_RADIUS" class="linear-guide__hit-target" />
@@ -713,10 +819,8 @@ onBeforeUnmount(() => {
       :aria-valuetext="`${Math.round(resolvedAngle)}度`"
       data-testid="canvas-angle-handle"
       @pointerdown="handleAnglePointerDown"
-      @pointermove="handleAnglePointerMove"
-      @pointerup="handleAnglePointerUp"
-      @pointercancel="handleAnglePointerCancel"
-      @lostpointercapture="handleAngleLostPointerCapture"
+      @touchstart.prevent
+      @contextmenu.prevent
       @keydown="handleAngleKeyDown"
     >
       <circle :r="CANVAS_HANDLE_HIT_RADIUS" class="linear-guide__hit-target" />
@@ -733,8 +837,14 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   pointer-events: none;
+  /* touch-action does not apply to non-root SVG child elements (<g>, <line>, <circle>, <rect>)
+     in Chromium/Blink; setting it on the SVG root ensures hits on interactive children prevent
+     browser scrolling while pointer-events: none lets empty Canvas areas scroll normally. */
+  touch-action: none;
   overflow: visible;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .linear-guide__line-halo {
@@ -799,6 +909,9 @@ onBeforeUnmount(() => {
   cursor: grab;
   touch-action: none;
   outline: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .linear-guide__angle-handle:active {
@@ -826,6 +939,9 @@ onBeforeUnmount(() => {
   cursor: grab;
   touch-action: none;
   outline: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .linear-guide__stop-handle:active {

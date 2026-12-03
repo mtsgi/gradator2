@@ -146,6 +146,12 @@ a {
   padding: var(--space-2xs);
 }
 
+.ui-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
 @media (pointer: coarse) {
   .ui-button,
   .ui-button--compact,

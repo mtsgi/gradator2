@@ -70,9 +70,10 @@ UI基盤の構成と設計方針:
   - `shallowRef<Gradient>` を単一の真実源とし、公開時はディープ Proxy 化を避ける `computed` 経由で生の immutable スナップショットを返します。`validation` / `serialization` / `declaration` / `horizontalTrackCss` / `repeatingPeriod` / `functionName` 等の派生状態も `computed` で導出します。
   - `applyOperation()` では Gradient 全体の暗黙正規化を行わず、正規化は編集対象フィールド（角度・色チャンネル・`-0` 等）に限定することで、編集対象外の Stop やジオメトリの値・オブジェクト参照を保持します。
   - ドラッグ中の連続更新（`live`）と確定操作（`commit`）を分離し、将来の Undo / Redo 履歴管理へ接続できる `onCommit` フックを備えます。`useGestureTransactions` と `useGradientState` は `operationKey`・`transactionId` に加えて `gestureId` 単位でトランザクション境界を識別するため、Canvas 角度ハンドルと角度ダイヤル、Canvas Stop と水平 Stop トラックのように同一 `operationKey` を共有する異なる UI 操作が交差しても先行操作を自動確定してから新規トランザクションを開始し、後続操作のキャンセルで先行操作の確定結果が巻き戻ることを防ぎます。また進行中・中断済み・終了済みジェスチャを分離管理し、`#18` の 64 件上限による古い操作再開リスクを解消しています。確定時は構造的な値等価（`isSameGradient()`）を判定し、開始時と同値へ戻った操作は no-op として不要な commit を発火しません。
-  - すべてのポインター操作系（Canvas 角度/Stop ハンドル・方向線空白クリック・Stop トラックのハンドルおよび空白クリック・角度ダイヤル・2D カラーエリア・スライダー）で `setPointerCapture`、`pointerup` 1 回確定（空白クリックの領域外リリース時は追加抑止）、`pointercancel` 開始前スナップショット復元、`lostpointercapture` 安全終了、ガイド非表示・Stop 切替・タブ切替・アンマウント時の保留自動確定、およびマルチタッチでのアクティブポインター保護を徹底します。
-- **レスポンシブ・アクセシビリティ・テストハーネス**:
-  - `1100px` 以上は 2 ペイン（Canvas＋トラック＋CSS 出力／右常設インスペクター）、`640〜1099px` は縦型＋設定 2 列、`640px` 未満（375px 対応）は上部 Canvas＋Stop トラック・下部 4 タブ（`Gradient` / `Stops` / `色` / `CSS`）でオーバーレイなしにライブプレビューを見ながら色編集でき、横スクロール 0 と 44px タップ領域・キーボード代替操作・ARIA 属性を確保します。
+  - すべてのポインター操作系（Canvas 角度/Stop ハンドル・方向線空白クリック・Stop トラックのハンドルおよび空白クリック・角度ダイヤル・2D カラーエリア・スライダー）で `setPointerCapture`、`pointerup` 1 回確定（空白クリックの領域外リリース時は追加抑止）、`pointercancel` 開始前スナップショット復元、`lostpointercapture` 安全終了、ガイド非表示・Stop 切替・タブ切替・アンマウント時の保留自動確定、およびマルチタッチでのアクティブポインター保護を徹底します。Canvas ガイドと水平 Stop トラックでは選択や Stop 交差時の DOM 並び替えによる `lostpointercapture` を防ぐため静止親要素（`<svg>` / `.stop-track__bar`）で pointer capture を保持し、`<svg class="linear-guide">` へ `pointer-events: none; touch-action: none;` とハンドル上のタッチ抑止を組み合わせることで、操作領域外のページスクロールを維持したままタッチドラッグ中断を防止します。
+- **レスポンシブ・アイコン・アクセシビリティ・テストハーネス**:
+  - `1100px` 以上は 2 ペイン（Canvas＋トラック＋CSS 出力／右常設インスペクター）、`640〜1099px` は縦型＋設定 2 列、`640px` 未満（375px / 390px 対応）は上部 Canvas＋Stop トラック・下部 4 タブ（`Gradient` / `Stops` / `色` / `CSS`）で全タブが利用可能幅いっぱいへ揃い、オーバーレイなしにライブプレビューを見ながら色編集でき、横スクロール 0 と 44px タップ領域・キーボード代替操作・ARIA 属性を確保します。
+  - アイコンには公式 Vue パッケージ `@lucide/vue` を採用し、必要なアイコンのみ named import して Dark Studio / Graphite のトークン・`currentColor` へ統一します。
   - 本番 UI からは PoC 用の診断・`disabled` 確認ブロックを分離し、`import.meta.env.DEV` かつ `?harness=ui-foundation` 時のみ動的インポートされる開発限定ハーネス（本番バンドルからは完全除外）で `#18` UI 基盤の単体回帰テストを維持します。
 
 ## データフロー

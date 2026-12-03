@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { X } from '@lucide/vue';
 import { PopoverClose, PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 
 interface UiPopoverProps {
@@ -45,7 +46,9 @@ const emit = defineEmits<{
       >
         <div v-if="showClose" class="ui-popover__header">
           <span v-if="contentLabel" class="ui-popover__title">{{ contentLabel }}</span>
-          <PopoverClose class="ui-popover__close" aria-label="閉じる"> ✕ </PopoverClose>
+          <PopoverClose class="ui-popover__close" aria-label="閉じる" title="閉じる">
+            <X :size="16" class="ui-icon" aria-hidden="true" />
+          </PopoverClose>
         </div>
         <slot />
       </PopoverContent>

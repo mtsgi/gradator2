@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { X } from '@lucide/vue';
 import {
   DialogClose,
   DialogContent,
@@ -42,7 +43,9 @@ const emit = defineEmits<{
               {{ description }}
             </DialogDescription>
           </div>
-          <DialogClose class="ui-dialog__close" aria-label="ダイアログを閉じる"> ✕ </DialogClose>
+          <DialogClose class="ui-dialog__close" aria-label="ダイアログを閉じる" title="閉じる">
+            <X :size="16" class="ui-icon" aria-hidden="true" />
+          </DialogClose>
         </div>
 
         <div class="ui-dialog__body">

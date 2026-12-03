@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ExternalLink } from '@lucide/vue';
+
 const GITHUB_REPO_URL = 'https://github.com/mtsgi/gradator2';
 </script>
 
@@ -46,7 +48,8 @@ const GITHUB_REPO_URL = 'https://github.com/mtsgi/gradator2';
         class="editor-header__link"
         aria-label="GitHub リポジトリを新しいタブで開く"
       >
-        GitHub
+        <span>GitHub</span>
+        <ExternalLink :size="15" class="ui-icon" aria-hidden="true" />
       </a>
     </nav>
   </header>
@@ -94,6 +97,7 @@ const GITHUB_REPO_URL = 'https://github.com/mtsgi/gradator2';
 .editor-header__link {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-xs);
   min-height: var(--size-control-sm);
   padding: 0 var(--space-sm);
   border-radius: var(--radius-sm);

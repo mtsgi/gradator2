@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { GradientKind } from '@gradator/core';
+import { ChartPie, Check, CircleDot, Copy, MoveUpRight } from '@lucide/vue';
 
 interface EditorToolbarProps {
   activeKind: GradientKind;
@@ -23,7 +24,8 @@ const emit = defineEmits<{
         :aria-pressed="activeKind === 'linear'"
         data-testid="kind-btn-linear"
       >
-        Linear
+        <MoveUpRight :size="16" class="ui-icon" aria-hidden="true" />
+        <span>Linear</span>
       </button>
       <button
         type="button"
@@ -33,6 +35,7 @@ const emit = defineEmits<{
         title="Radial グラデーション編集は準備中です"
         data-testid="kind-btn-radial"
       >
+        <CircleDot :size="16" class="ui-icon" aria-hidden="true" />
         <span>Radial</span>
         <span class="editor-toolbar__badge" aria-hidden="true">準備中</span>
       </button>
@@ -44,6 +47,7 @@ const emit = defineEmits<{
         title="Conic グラデーション編集は準備中です"
         data-testid="kind-btn-conic"
       >
+        <ChartPie :size="16" class="ui-icon" aria-hidden="true" />
         <span>Conic</span>
         <span class="editor-toolbar__badge" aria-hidden="true">準備中</span>
       </button>
@@ -57,7 +61,9 @@ const emit = defineEmits<{
         data-testid="toolbar-copy-css"
         @click="emit('copy')"
       >
-        {{ copyStatus === 'copied' ? 'コピーしました' : 'CSSをコピー' }}
+        <Check v-if="copyStatus === 'copied'" :size="16" class="ui-icon" aria-hidden="true" />
+        <Copy v-else :size="16" class="ui-icon" aria-hidden="true" />
+        <span>{{ copyStatus === 'copied' ? 'コピーしました' : 'CSSをコピー' }}</span>
       </button>
     </div>
   </div>
@@ -138,7 +144,16 @@ const emit = defineEmits<{
 
 @media (max-width: 639px) {
   .editor-toolbar {
-    padding: var(--space-xs) var(--space-md);
+    padding: var(--space-xs) var(--space-sm);
+    gap: var(--space-xs);
+  }
+
+  .editor-toolbar__kind-btn {
+    padding: 0 var(--space-xs);
+  }
+
+  .editor-toolbar__copy-btn {
+    padding: var(--space-2xs) var(--space-sm);
   }
 
   .editor-toolbar__badge {

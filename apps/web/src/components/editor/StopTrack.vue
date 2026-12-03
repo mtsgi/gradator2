@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ColorStop } from '@gradator/core';
+import { Plus } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { clampChannel, formatColorCss } from '../../lib/color-adapter.ts';
 import { snapPercent } from '../../lib/linear-geometry.ts';
@@ -49,7 +50,8 @@ const TAP_THRESHOLD_PX = 4;
 const barRef = ref<HTMLElement | null>(null);
 let activeDrag: ActiveTrackDrag | null = null;
 let activeBarTap: ActiveBarTap | null = null;
-let removeBarFallbackListeners: (() => void) | null = null;
+let removePointerFallbackListeners: (() => void) | null = null;
+let lastHandledPointerEvent: PointerEvent | null = null;
 
 interface TrackStopHandle {
   readonly id: string;
@@ -123,6 +125,14 @@ function getPercentFromClientX(clientX: number, shiftKey: boolean): number {
   return snapPercent(rawPercent, shiftKey ? 5 : 1);
 }
 
+function focusWithoutScroll(el: HTMLElement): void {
+  try {
+    el.focus({ preventScroll: true });
+  } catch {
+    el.focus();
+  }
+}
+
 function setCaptureSafely(el: HTMLElement, pointerId: number): boolean {
   try {
     el.setPointerCapture(pointerId);
@@ -142,32 +152,43 @@ function releaseCaptureSafely(el: HTMLElement, pointerId: number): void {
   }
 }
 
-function clearBarFallbackListeners(): void {
-  if (removeBarFallbackListeners !== null) {
-    removeBarFallbackListeners();
-    removeBarFallbackListeners = null;
+function clearPointerFallbackListeners(): void {
+  if (removePointerFallbackListeners !== null) {
+    removePointerFallbackListeners();
+    removePointerFallbackListeners = null;
   }
 }
 
-function attachBarFallbackListeners(pointerId: number): void {
-  clearBarFallbackListeners();
+function attachPointerFallbackListeners(pointerId: number): void {
+  clearPointerFallbackListeners();
   if (typeof window === 'undefined') {
     return;
   }
-  const onWindowEnd = (event: PointerEvent): void => {
-    if (event.pointerId !== pointerId) {
+  const onWindowMove = (event: PointerEvent): void => {
+    if (event === lastHandledPointerEvent || event.pointerId !== pointerId) {
       return;
     }
-    if (activeBarTap !== null && activeBarTap.pointerId === pointerId) {
-      activeBarTap = null;
-    }
-    clearBarFallbackListeners();
+    processPointerMove(event);
   };
-  window.addEventListener('pointerup', onWindowEnd, false);
-  window.addEventListener('pointercancel', onWindowEnd, false);
-  removeBarFallbackListeners = () => {
-    window.removeEventListener('pointerup', onWindowEnd, false);
-    window.removeEventListener('pointercancel', onWindowEnd, false);
+  const onWindowUp = (event: PointerEvent): void => {
+    if (event === lastHandledPointerEvent || event.pointerId !== pointerId) {
+      return;
+    }
+    processPointerUp(event);
+  };
+  const onWindowCancel = (event: PointerEvent): void => {
+    if (event === lastHandledPointerEvent || event.pointerId !== pointerId) {
+      return;
+    }
+    processPointerCancel(event);
+  };
+  window.addEventListener('pointermove', onWindowMove, false);
+  window.addEventListener('pointerup', onWindowUp, false);
+  window.addEventListener('pointercancel', onWindowCancel, false);
+  removePointerFallbackListeners = () => {
+    window.removeEventListener('pointermove', onWindowMove, false);
+    window.removeEventListener('pointerup', onWindowUp, false);
+    window.removeEventListener('pointercancel', onWindowCancel, false);
   };
 }
 
@@ -184,9 +205,6 @@ function handleBarPointerDown(event: PointerEvent): void {
   }
 
   const captured = setCaptureSafely(bar, event.pointerId);
-  if (!captured) {
-    attachBarFallbackListeners(event.pointerId);
-  }
 
   activeBarTap = {
     pointerId: event.pointerId,
@@ -195,9 +213,13 @@ function handleBarPointerDown(event: PointerEvent): void {
     startY: event.clientY,
     moved: false,
   };
+
+  if (!captured) {
+    attachPointerFallbackListeners(event.pointerId);
+  }
 }
 
-function handleBarPointerMove(event: PointerEvent): void {
+function handleBarTapPointerMove(event: PointerEvent): void {
   if (activeBarTap === null || activeBarTap.pointerId !== event.pointerId) {
     return;
   }
@@ -209,13 +231,13 @@ function handleBarPointerMove(event: PointerEvent): void {
   }
 }
 
-function handleBarPointerUp(event: PointerEvent): void {
+function handleBarTapPointerUp(event: PointerEvent): void {
   if (activeBarTap === null || activeBarTap.pointerId !== event.pointerId) {
     return;
   }
   const tap = activeBarTap;
   activeBarTap = null;
-  clearBarFallbackListeners();
+  clearPointerFallbackListeners();
   releaseCaptureSafely(tap.captureEl, tap.pointerId);
 
   const releaseDist = Math.hypot(event.clientX - tap.startX, event.clientY - tap.startY);
@@ -239,19 +261,19 @@ function handleBarPointerUp(event: PointerEvent): void {
   emit('add:stopAt', percent);
 }
 
-function handleBarPointerCancel(event: PointerEvent): void {
+function handleBarTapPointerCancel(event: PointerEvent): void {
   if (activeBarTap !== null && activeBarTap.pointerId === event.pointerId) {
     const tap = activeBarTap;
     activeBarTap = null;
-    clearBarFallbackListeners();
+    clearPointerFallbackListeners();
     releaseCaptureSafely(tap.captureEl, tap.pointerId);
   }
 }
 
-function handleBarLostPointerCapture(event: PointerEvent): void {
+function handleBarTapLostPointerCapture(event: PointerEvent): void {
   if (activeBarTap !== null && activeBarTap.pointerId === event.pointerId) {
     activeBarTap = null;
-    clearBarFallbackListeners();
+    clearPointerFallbackListeners();
   }
 }
 
@@ -259,32 +281,40 @@ function handleStopPointerDown(stop: TrackStopHandle, event: PointerEvent): void
   if (event.button !== 0 && event.pointerType === 'mouse') {
     return;
   }
+  event.stopPropagation();
   if (activeDrag !== null) {
     return;
   }
   event.preventDefault();
-  event.stopPropagation();
   if (activeBarTap !== null) {
     const tap = activeBarTap;
     activeBarTap = null;
-    clearBarFallbackListeners();
+    clearPointerFallbackListeners();
     releaseCaptureSafely(tap.captureEl, tap.pointerId);
   }
 
   emit('select:stop', stop.id);
 
   const target = event.currentTarget as HTMLElement;
-  setCaptureSafely(target, event.pointerId);
-  target.focus();
+  // Capture on the static bar container rather than the <button> handle because
+  // crossing another stop reorders <button> siblings via insertBefore, which
+  // would otherwise fire lostpointercapture and abort the drag mid-gesture.
+  const captureEl = barRef.value ?? target;
+  const captured = setCaptureSafely(captureEl, event.pointerId);
+  focusWithoutScroll(target);
 
   activeDrag = {
     stopId: stop.id,
     pointerId: event.pointerId,
     gestureId: createGestureId(),
-    captureEl: target,
+    captureEl,
     lastValue: stop.percent,
     hasLiveUpdate: false,
   };
+
+  if (!captured) {
+    attachPointerFallbackListeners(event.pointerId);
+  }
 }
 
 function handleStopPointerMove(event: PointerEvent): void {
@@ -303,6 +333,7 @@ function handleStopPointerUp(event: PointerEvent): void {
   }
   const finished = activeDrag;
   activeDrag = null;
+  clearPointerFallbackListeners();
   releaseCaptureSafely(finished.captureEl, finished.pointerId);
   if (finished.hasLiveUpdate) {
     emit('commit:stopPosition', finished.stopId, finished.lastValue, finished.gestureId);
@@ -315,6 +346,7 @@ function handleStopPointerCancel(event: PointerEvent): void {
   }
   const canceled = activeDrag;
   activeDrag = null;
+  clearPointerFallbackListeners();
   releaseCaptureSafely(canceled.captureEl, canceled.pointerId);
   if (canceled.hasLiveUpdate) {
     emit('cancel:stopPosition', canceled.stopId, canceled.gestureId);
@@ -327,8 +359,56 @@ function handleStopLostPointerCapture(event: PointerEvent): void {
   }
   const finished = activeDrag;
   activeDrag = null;
+  clearPointerFallbackListeners();
   if (finished.hasLiveUpdate) {
     emit('commit:stopPosition', finished.stopId, finished.lastValue, finished.gestureId);
+  }
+}
+
+function processPointerMove(event: PointerEvent): void {
+  if (activeDrag !== null) {
+    handleStopPointerMove(event);
+  } else if (activeBarTap !== null) {
+    handleBarTapPointerMove(event);
+  }
+}
+
+function processPointerUp(event: PointerEvent): void {
+  if (activeDrag !== null) {
+    handleStopPointerUp(event);
+  } else if (activeBarTap !== null) {
+    handleBarTapPointerUp(event);
+  }
+}
+
+function processPointerCancel(event: PointerEvent): void {
+  if (activeDrag !== null) {
+    handleStopPointerCancel(event);
+  } else if (activeBarTap !== null) {
+    handleBarTapPointerCancel(event);
+  }
+}
+
+function handleBarPointerMove(event: PointerEvent): void {
+  lastHandledPointerEvent = event;
+  processPointerMove(event);
+}
+
+function handleBarPointerUp(event: PointerEvent): void {
+  lastHandledPointerEvent = event;
+  processPointerUp(event);
+}
+
+function handleBarPointerCancel(event: PointerEvent): void {
+  lastHandledPointerEvent = event;
+  processPointerCancel(event);
+}
+
+function handleBarLostPointerCapture(event: PointerEvent): void {
+  if (activeDrag !== null) {
+    handleStopLostPointerCapture(event);
+  } else if (activeBarTap !== null) {
+    handleBarTapLostPointerCapture(event);
   }
 }
 
@@ -374,7 +454,7 @@ function handleStopKeyDown(stop: TrackStopHandle, event: KeyboardEvent): void {
 }
 
 onBeforeUnmount(() => {
-  clearBarFallbackListeners();
+  clearPointerFallbackListeners();
   activeBarTap = null;
   if (activeDrag !== null) {
     const finished = activeDrag;
@@ -407,7 +487,8 @@ onBeforeUnmount(() => {
         data-testid="track-add-stop"
         @click="emit('add:stopNearSelected')"
       >
-        + 追加
+        <Plus :size="16" class="ui-icon" aria-hidden="true" />
+        <span>追加</span>
       </button>
     </div>
 
@@ -421,6 +502,7 @@ onBeforeUnmount(() => {
         @pointerup="handleBarPointerUp"
         @pointercancel="handleBarPointerCancel"
         @lostpointercapture="handleBarLostPointerCapture"
+        @contextmenu.prevent
       >
         <div class="stop-track__fill" :style="trackFillStyle" data-testid="stop-track-fill" />
 
@@ -448,10 +530,8 @@ onBeforeUnmount(() => {
           :data-selected="handle.isSelected ? 'true' : 'false'"
           :data-testid="`track-stop-handle-${handle.id}`"
           @pointerdown="handleStopPointerDown(handle, $event)"
-          @pointermove="handleStopPointerMove"
-          @pointerup="handleStopPointerUp"
-          @pointercancel="handleStopPointerCancel"
-          @lostpointercapture="handleStopLostPointerCapture"
+          @touchstart.prevent
+          @contextmenu.prevent
           @keydown="handleStopKeyDown(handle, $event)"
         >
           <span class="stop-track__handle-box checkerboard-bg">
@@ -478,6 +558,7 @@ onBeforeUnmount(() => {
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  min-width: 0;
 }
 
 .stop-track__header {
@@ -531,7 +612,9 @@ onBeforeUnmount(() => {
   border: 1px solid var(--color-border-strong);
   cursor: copy;
   touch-action: none;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .stop-track__fill {
@@ -565,6 +648,9 @@ onBeforeUnmount(() => {
   transform: translate(-50%, -50%);
   cursor: grab;
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .stop-track__handle:active {
@@ -584,6 +670,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
+  pointer-events: none;
   transition:
     transform var(--duration-fast) var(--easing-standard),
     border-color var(--duration-fast) var(--easing-standard);
@@ -608,6 +695,10 @@ onBeforeUnmount(() => {
 }
 
 @media (pointer: coarse) {
+  .stop-track__rail-wrap {
+    padding: var(--space-sm) var(--space-md) 0;
+  }
+
   .stop-track__handle {
     width: var(--size-touch-target);
     height: var(--size-touch-target);

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ColorStop, GradientStop } from '@gradator/core';
+import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from '@lucide/vue';
 import { colorToHex, formatColorCss } from '../../lib/color-adapter.ts';
 import { canReorderStopWithNeighbor, getStopPercent } from '../../lib/stop-helpers.ts';
 import UiNumberField from '../ui/UiNumberField.vue';
@@ -50,7 +51,8 @@ function canMoveNext(stopId: string): boolean {
         data-testid="stop-list-add"
         @click="emit('add:stop')"
       >
-        + 追加
+        <Plus :size="16" class="ui-icon" aria-hidden="true" />
+        <span>追加</span>
       </button>
     </div>
 
@@ -113,25 +115,25 @@ function canMoveNext(stopId: string): boolean {
           <div class="stop-list__order-group">
             <button
               type="button"
-              class="ui-button ui-button--ghost ui-button--compact stop-list__action-btn"
+              class="ui-button ui-button--ghost ui-button--compact stop-list__action-btn stop-list__icon-btn"
               :disabled="!canMovePrev(stop.id)"
               :aria-label="`ストップ ${index + 1} を同一位置の前へ移動`"
               title="同一位置の前へ移動"
               :data-testid="`stop-move-prev-${stop.id}`"
               @click="emit('reorder:stop', stop.id, 'prev')"
             >
-              ↑
+              <ArrowUp :size="16" class="ui-icon" aria-hidden="true" />
             </button>
             <button
               type="button"
-              class="ui-button ui-button--ghost ui-button--compact stop-list__action-btn"
+              class="ui-button ui-button--ghost ui-button--compact stop-list__action-btn stop-list__icon-btn"
               :disabled="!canMoveNext(stop.id)"
               :aria-label="`ストップ ${index + 1} を同一位置の後ろへ移動`"
               title="同一位置の後ろへ移動"
               :data-testid="`stop-move-next-${stop.id}`"
               @click="emit('reorder:stop', stop.id, 'next')"
             >
-              ↓
+              <ArrowDown :size="16" class="ui-icon" aria-hidden="true" />
             </button>
           </div>
 
@@ -140,20 +142,24 @@ function canMoveNext(stopId: string): boolean {
               type="button"
               class="ui-button ui-button--ghost ui-button--compact stop-list__action-btn"
               :aria-label="`ストップ ${index + 1} を複製`"
+              title="複製"
               :data-testid="`stop-duplicate-${stop.id}`"
               @click="emit('duplicate:stop', stop.id)"
             >
-              複製
+              <Copy :size="15" class="ui-icon" aria-hidden="true" />
+              <span>複製</span>
             </button>
             <button
               type="button"
               class="ui-button ui-button--ghost ui-button--danger ui-button--compact stop-list__action-btn"
               :disabled="!canRemoveStop"
               :aria-label="`ストップ ${index + 1} を削除`"
+              title="削除"
               :data-testid="`stop-remove-${stop.id}`"
               @click="emit('remove:stop', stop.id)"
             >
-              削除
+              <Trash2 :size="15" class="ui-icon" aria-hidden="true" />
+              <span>削除</span>
             </button>
           </div>
         </div>
@@ -167,6 +173,7 @@ function canMoveNext(stopId: string): boolean {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
+  min-width: 0;
 }
 
 .stop-list__header {
@@ -202,6 +209,7 @@ function canMoveNext(stopId: string): boolean {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: var(--color-surface-subtle);
+  min-width: 0;
   transition:
     border-color var(--duration-fast) var(--easing-standard),
     background-color var(--duration-fast) var(--easing-standard);
@@ -265,6 +273,10 @@ function canMoveNext(stopId: string): boolean {
   font-weight: 600;
   color: var(--color-text);
   line-height: 1.2;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stop-list__space {
@@ -275,7 +287,7 @@ function canMoveNext(stopId: string): boolean {
 }
 
 .stop-list__position {
-  width: 6.75rem;
+  width: 7.25rem;
   flex-shrink: 0;
 }
 
@@ -308,9 +320,15 @@ function canMoveNext(stopId: string): boolean {
 }
 
 .stop-list__action-btn {
-  min-height: 1.625rem;
+  min-height: 1.75rem;
   padding: 0 var(--space-xs);
+  gap: var(--space-2xs);
   font-size: 0.7rem;
+}
+
+.stop-list__icon-btn {
+  min-width: 1.75rem;
+  padding: 0;
 }
 
 @media (pointer: coarse) {
@@ -319,9 +337,18 @@ function canMoveNext(stopId: string): boolean {
     min-height: var(--size-touch-target);
   }
 
+  .stop-list__position {
+    width: 8.5rem;
+  }
+
   .stop-list__action-btn {
     min-height: var(--size-touch-target);
     min-width: var(--size-touch-target);
+    padding: 0 var(--space-sm);
+  }
+
+  .stop-list__icon-btn {
+    padding: 0;
   }
 }
 </style>

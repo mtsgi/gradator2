@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Color } from '@gradator/core';
+import { Code2, Layers, Palette, SlidersHorizontal } from '@lucide/vue';
 import { ConfigProvider } from 'reka-ui';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
 import CssOutputPanel, { type CssOutputMode } from './components/editor/CssOutputPanel.vue';
 import EditorHeader from './components/editor/EditorHeader.vue';
 import EditorToolbar from './components/editor/EditorToolbar.vue';
@@ -21,11 +22,15 @@ import { getStopPercent } from './lib/stop-helpers.ts';
 
 type MobileTab = 'gradient' | 'stops' | 'color' | 'css';
 
-const MOBILE_TABS: readonly { readonly id: MobileTab; readonly label: string }[] = [
-  { id: 'gradient', label: 'Gradient' },
-  { id: 'stops', label: 'Stops' },
-  { id: 'color', label: '色' },
-  { id: 'css', label: 'CSS' },
+const MOBILE_TABS: readonly {
+  readonly id: MobileTab;
+  readonly label: string;
+  readonly icon: Component;
+}[] = [
+  { id: 'gradient', label: 'Gradient', icon: SlidersHorizontal },
+  { id: 'stops', label: 'Stops', icon: Layers },
+  { id: 'color', label: '色', icon: Palette },
+  { id: 'css', label: 'CSS', icon: Code2 },
 ];
 
 const {
@@ -415,7 +420,8 @@ async function handleCopyCss(): Promise<void> {
             :data-testid="`mobile-tab-${tab.id}`"
             @click="selectMobileTab(tab.id)"
           >
-            {{ tab.label }}
+            <component :is="tab.icon" :size="16" class="ui-icon" aria-hidden="true" />
+            <span class="mobile-tabs__label">{{ tab.label }}</span>
           </button>
         </div>
 
@@ -424,7 +430,10 @@ async function handleCopyCss(): Promise<void> {
           class="workspace-inspector"
           aria-label="インスペクター"
         >
-          <div class="inspector-col-primary">
+          <div
+            v-show="!isMobileViewport || mobileTab === 'gradient' || mobileTab === 'stops'"
+            class="inspector-col-primary"
+          >
             <div
               v-show="!isMobileViewport || mobileTab === 'gradient'"
               id="mobile-panel-gradient"
@@ -600,6 +609,7 @@ async function handleCopyCss(): Promise<void> {
 
 .selected-color__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
@@ -676,18 +686,14 @@ async function handleCopyCss(): Promise<void> {
 /* Mobile (<640px): Canvas + StopTrack on top, 4-tab panel below */
 @media (max-width: 639px) {
   .workspace-grid {
-    grid-template-areas:
-      'canvas'
-      'track'
-      'tabs'
-      'inspector'
-      'css';
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     gap: var(--space-sm);
     padding: var(--space-sm);
   }
 
   .mobile-tabs {
-    grid-area: tabs;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 2px;
@@ -695,20 +701,38 @@ async function handleCopyCss(): Promise<void> {
     background-color: var(--color-surface-subtle);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
+    width: 100%;
+    min-width: 0;
   }
 
   .mobile-tabs__btn {
-    min-height: var(--size-touch-target);
-    padding: 0 var(--space-xs);
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 3rem;
+    padding: var(--space-2xs);
     border: 0;
     border-radius: var(--radius-sm);
     background-color: transparent;
     color: var(--color-text-muted);
-    font-size: var(--text-xs);
+    font-size: 0.7rem;
     font-weight: 600;
+    line-height: 1.1;
     cursor: pointer;
     white-space: nowrap;
+    min-width: 0;
     -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color var(--duration-fast) var(--easing-standard),
+      color var(--duration-fast) var(--easing-standard);
+  }
+
+  .mobile-tabs__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
   }
 
   .mobile-tabs__btn[aria-selected='true'] {
@@ -719,6 +743,14 @@ async function handleCopyCss(): Promise<void> {
   .workspace-inspector {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .inspector-col-primary,
+  .inspector-card,
+  .workspace-css {
+    width: 100%;
   }
 }
 </style>
