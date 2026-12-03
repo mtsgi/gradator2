@@ -9,8 +9,12 @@
   "scripts": {
     "dev": "vp -C apps/web dev",
     "build": "vp run -r build",
+    "build:pages": "node scripts/build-pages.ts",
+    "verify:pages": "node scripts/verify-pages-artifact.ts",
+    "preview:pages": "node scripts/serve-pages.ts",
     "test": "vp test",
     "test:e2e": "vp exec playwright test",
+    "test:pages": "npm run verify:pages && vp exec playwright test --config playwright.pages.config.ts",
     "lint": "vp lint",
     "fmt": "vp fmt",
     "fmt:check": "vp fmt --check",

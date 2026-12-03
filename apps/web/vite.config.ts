@@ -1,8 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite-plus';
+import { DEFAULT_LOCAL_BASE_PATH, resolveBasePath } from './src/lib/base-path.ts';
 
 export default defineConfig({
+  base: resolveBasePath(process.env.GRADATOR_BASE_PATH, DEFAULT_LOCAL_BASE_PATH),
   plugins: [vue()],
   resolve: {
     alias: {
