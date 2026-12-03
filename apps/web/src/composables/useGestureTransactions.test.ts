@@ -88,4 +88,59 @@ describe('useGestureTransactions', () => {
     expect(tracker.cancel('set-angle', 10)).toBe(false);
     expect(state.angleDegrees.value).toBe(90);
   });
+
+  it('isolates distinct gestures sharing the same operationKey so canceling gesture 2 never rolls back gesture 1', () => {
+    const commits: GradientCommitEvent[] = [];
+    const state = useGradientState({ onCommit: (e) => commits.push(e) });
+    const tracker = useGestureTransactions({
+      commitPending: state.commitPending,
+      cancelPending: state.cancelPending,
+    });
+
+    // 1. Angle: Canvas gesture 1 drags 135 -> 90 (live)
+    const g1 = tracker.runLive(1, 'set-angle', (opts) => state.setAngleDegrees(90, opts));
+    expect(g1?.ok && g1.transactionId).toBeTruthy();
+    expect(state.angleDegrees.value).toBe(90);
+    expect(commits).toHaveLength(0);
+
+    // 2. AngleDial gesture 2 starts on SAME operationKey 'set-angle' -> commits gesture 1 (90deg) and starts new tx
+    const g2 = tracker.runLive(2, 'set-angle', (opts) => state.setAngleDegrees(180, opts));
+    expect(g2?.ok && g2.transactionId).toBeTruthy();
+    expect(g2?.ok && g1?.ok && g2.transactionId !== g1.transactionId).toBe(true);
+    expect(commits).toHaveLength(1);
+    expect(state.angleDegrees.value).toBe(180);
+
+    // 3. Canceling gesture 2 reverts ONLY to gesture 1's committed 90deg (NOT original 135deg)
+    expect(tracker.cancel('set-angle', 2)).toBe(true);
+    expect(state.angleDegrees.value).toBe(90);
+    expect(commits).toHaveLength(1);
+
+    // 4. Delayed live/commit/cancel from superseded gesture 1 and closed gesture 2 are ignored
+    expect(tracker.runLive(1, 'set-angle', (opts) => state.setAngleDegrees(270, opts))).toBeNull();
+    expect(tracker.cancel('set-angle', 1)).toBe(false);
+    expect(tracker.runLive(2, 'set-angle', (opts) => state.setAngleDegrees(300, opts))).toBeNull();
+    expect(state.angleDegrees.value).toBe(90);
+
+    // 5. Same isolation for stop position crossing: Canvas stop-1 (0 -> 60) vs StopTrack stop-1 (60 -> 80 then cancel)
+    state.addColorStopAt(50); // [stop-1@0%, stop-3@50%, stop-2@100%]
+    const commitsBeforeStops = commits.length;
+
+    const s1 = tracker.runLive(11, 'stop-position:stop-1', (opts) =>
+      state.setStopPositionAndOrder('stop-1', 60, opts),
+    );
+    expect(s1?.ok).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-3', 'stop-1', 'stop-2']);
+
+    const s2 = tracker.runLive(12, 'stop-position:stop-1', (opts) =>
+      state.setStopPositionAndOrder('stop-1', 10, opts),
+    );
+    expect(s2?.ok && s1?.ok && s2.transactionId !== s1.transactionId).toBe(true);
+    expect(commits.length).toBe(commitsBeforeStops + 1);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-1', 'stop-3', 'stop-2']);
+
+    // Cancel s2 -> restores s1's committed 60% and crossed order [stop-3, stop-1, stop-2]
+    expect(tracker.cancel('stop-position:stop-1', 12)).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-3', 'stop-1', 'stop-2']);
+    expect(state.colorStops.value[1].position).toEqual({ unit: '%', value: 60 });
+  });
 });

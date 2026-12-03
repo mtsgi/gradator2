@@ -5,6 +5,17 @@ export const CANVAS_ASPECT_RATIOS = ['1:1', '4:3', '16:9', '9:16'] as const;
 
 export type CanvasAspectRatio = (typeof CANVAS_ASPECT_RATIOS)[number];
 
+/**
+ * Circular hit-target radius for Canvas stop & angle handles.
+ * Because `2 * CANVAS_HANDLE_HIT_RADIUS (36px) < CANVAS_ANGLE_HANDLE_OFFSET (40px)`,
+ * the 100% stop handle and the outward-offset angle handle never overlap at any
+ * angle (including 45/135/225/315deg diagonals).
+ */
+export const CANVAS_HANDLE_HIT_RADIUS = 18;
+export const CANVAS_ANGLE_HANDLE_OFFSET = 40;
+/** Stage clearance beyond handle center so the entire hit circle stays inside the stage. */
+export const CANVAS_STAGE_EDGE_PADDING = CANVAS_HANDLE_HIT_RADIUS + 2;
+
 export interface Point2D {
   readonly x: number;
   readonly y: number;
@@ -54,8 +65,8 @@ export function getAspectRatioValue(aspectRatio: CanvasAspectRatio): number {
 /**
  * Computes a centered preview rectangle inside the Canvas stage that maintains
  * the chosen aspect ratio and guarantees the full 360-degree orbit of the CSS
- * linear-gradient endpoints (`S`, `E`) and outward-offset angle handle fit
- * inside the stage without clipping.
+ * linear-gradient endpoints (`S`, `E`), outward-offset angle handle, and their
+ * full hit circles fit inside the stage without clipping.
  *
  * Because the result depends only on stage dimensions, aspect ratio, and
  * constant handle clearances (never on guide visibility or current angle),
@@ -77,8 +88,8 @@ export function computeCanvasPreviewRect(
   }
 
   const ratio = getAspectRatioValue(aspectRatio);
-  const angleHandleOffset = Math.max(0, options?.angleHandleOffset ?? 24);
-  const edgePadding = Math.max(0, options?.edgePadding ?? 20);
+  const angleHandleOffset = Math.max(0, options?.angleHandleOffset ?? CANVAS_ANGLE_HANDLE_OFFSET);
+  const edgePadding = Math.max(0, options?.edgePadding ?? CANVAS_STAGE_EDGE_PADDING);
   const clearance = angleHandleOffset + edgePadding;
 
   const diag = Math.hypot(ratio, 1);
@@ -217,7 +228,7 @@ function clipSegmentToRect(
 export function computeLinearGradientLine(
   boxRect: Rect2D,
   angleDegrees: number,
-  angleHandleOffset = 24,
+  angleHandleOffset = CANVAS_ANGLE_HANDLE_OFFSET,
 ): LinearGradientLineGeometry | null {
   if (
     !Number.isFinite(boxRect.x) ||
@@ -264,7 +275,9 @@ export function computeLinearGradientLine(
     y: normalizeZero(start.y + (end.y - start.y) * tMax),
   };
 
-  const safeOffset = Number.isFinite(angleHandleOffset) ? Math.max(0, angleHandleOffset) : 24;
+  const safeOffset = Number.isFinite(angleHandleOffset)
+    ? Math.max(0, angleHandleOffset)
+    : CANVAS_ANGLE_HANDLE_OFFSET;
   const angleHandle: Point2D = {
     x: normalizeZero(end.x + ux * safeOffset),
     y: normalizeZero(end.y + uy * safeOffset),
@@ -283,6 +296,34 @@ export function computeLinearGradientLine(
     hasStartOvershoot: tMin > 1e-4,
     hasEndOvershoot: tMax < 1 - 1e-4,
   };
+}
+
+/**
+ * Computes the shortest Euclidean distance from `point` to the finite line
+ * segment `[start, end]`. Used to verify direction-line tap release bounds.
+ */
+export function distancePointToSegment(point: Point2D, start: Point2D, end: Point2D): number {
+  if (
+    !Number.isFinite(point.x) ||
+    !Number.isFinite(point.y) ||
+    !Number.isFinite(start.x) ||
+    !Number.isFinite(start.y) ||
+    !Number.isFinite(end.x) ||
+    !Number.isFinite(end.y)
+  ) {
+    return Number.POSITIVE_INFINITY;
+  }
+
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-12) {
+    return Math.hypot(point.x - start.x, point.y - start.y);
+  }
+  const t = clampChannel(((point.x - start.x) * dx + (point.y - start.y) * dy) / lenSq, 0, 1);
+  const closestX = start.x + t * dx;
+  const closestY = start.y + t * dy;
+  return Math.hypot(point.x - closestX, point.y - closestY);
 }
 
 /**

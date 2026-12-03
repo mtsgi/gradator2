@@ -652,5 +652,341 @@ test.describe('Responsive layouts & mobile 4-tab touch experience', () => {
       );
       expect(hasOverflowAfter).toBe(false);
     });
+
+    test('separates angle handle and 100% endpoint stop via real hit-testing at initial 135deg on 375px mobile', async ({
+      page,
+    }) => {
+      await page.goto('/');
+
+      const stageBox = await page.getByTestId('canvas-stage').boundingBox();
+      const previewBox = await page.getByTestId('gradient-preview-box').boundingBox();
+      const angleBox = await page.getByTestId('canvas-angle-handle').boundingBox();
+      const endStopBox = await page.getByTestId('canvas-stop-handle-stop-2').boundingBox();
+      if (!stageBox || !previewBox || !angleBox || !endStopBox) {
+        throw new Error('Expected mobile Canvas boxes');
+      }
+
+      // Full hit boxes stay inside Canvas stage on 375px mobile at 135deg
+      expect(angleBox.x).toBeGreaterThanOrEqual(stageBox.x - 1);
+      expect(angleBox.x + angleBox.width).toBeLessThanOrEqual(stageBox.x + stageBox.width + 1);
+      expect(angleBox.y).toBeGreaterThanOrEqual(stageBox.y - 1);
+      expect(angleBox.y + angleBox.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 1);
+
+      const cx = previewBox.x + previewBox.width / 2;
+      const cy = previewBox.y + previewBox.height / 2;
+
+      // 1. Real pointer drag starting at exact center of angle handle rotates angle without moving stop-2 (100%)
+      const angleCx = angleBox.x + angleBox.width / 2;
+      const angleCy = angleBox.y + angleBox.height / 2;
+      await page.mouse.move(angleCx, angleCy);
+      await page.mouse.down();
+      await page.mouse.move(cx + 80, cy, { steps: 6 });
+      await page.mouse.up();
+
+      await page.getByTestId('mobile-tab-css').tap();
+      const cssOutput = page.getByTestId('gradient-css');
+      await expect(cssOutput).toContainText('linear-gradient(90deg,');
+      await expect(cssOutput).toContainText('rgb(139 92 246) 100%');
+
+      // 2. Reset back to 135deg and drag exact center of 100% endpoint stop inward -> angle stays 135deg, stop-2 moves
+      await page.getByTestId('mobile-tab-gradient').tap();
+      await page.getByTestId('angle-preset-135').tap();
+      await page.getByTestId('canvas-stage').scrollIntoViewIfNeeded();
+
+      const previewBox135 = await page.getByTestId('gradient-preview-box').boundingBox();
+      const endBox135 = await page.getByTestId('canvas-stop-handle-stop-2').boundingBox();
+      if (!previewBox135 || !endBox135) {
+        throw new Error('Expected preview and end stop boundingBoxes at 135deg on mobile');
+      }
+      const cx135 = previewBox135.x + previewBox135.width / 2;
+      const cy135 = previewBox135.y + previewBox135.height / 2;
+      await page.mouse.move(endBox135.x + endBox135.width / 2, endBox135.y + endBox135.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(cx135, cy135, { steps: 6 });
+      await page.mouse.up();
+
+      await page.getByTestId('mobile-tab-css').tap();
+      await expect(cssOutput).toContainText('linear-gradient(135deg,');
+      await expect(cssOutput).not.toContainText('rgb(139 92 246) 100%');
+    });
+  });
+});
+
+test.describe('Real mouse hit-testing, pointer capture, outside pointerup, and cross-UI gesture isolation', () => {
+  test('distinguishes angle handle from 100% endpoint stop via real mouse hit-testing at 135deg across aspect ratios and supports real-mouse stop crossing', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/');
+
+    const cssOutput = page.getByTestId('gradient-css');
+    const ratios = ['1:1', '4:3', '16:9', '9:16'] as const;
+
+    for (const ratio of ratios) {
+      await page.getByTestId(`canvas-ratio-${ratio}`).click();
+      await page.getByTestId('angle-preset-135').click();
+
+      const stageBox = await page.getByTestId('canvas-stage').boundingBox();
+      const previewBox = await page.getByTestId('gradient-preview-box').boundingBox();
+      const angleBox = await page.getByTestId('canvas-angle-handle').boundingBox();
+      const endStopBox = await page.getByTestId('canvas-stop-handle-stop-2').boundingBox();
+      if (!stageBox || !previewBox || !angleBox || !endStopBox) {
+        throw new Error(`Expected boxes for ratio ${ratio}`);
+      }
+
+      // Full hit boxes stay inside Canvas stage at 135deg
+      expect(angleBox.x).toBeGreaterThanOrEqual(stageBox.x - 1);
+      expect(angleBox.x + angleBox.width).toBeLessThanOrEqual(stageBox.x + stageBox.width + 1);
+      expect(angleBox.y).toBeGreaterThanOrEqual(stageBox.y - 1);
+      expect(angleBox.y + angleBox.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 1);
+
+      const cx = previewBox.x + previewBox.width / 2;
+      const cy = previewBox.y + previewBox.height / 2;
+
+      // 1. Real mouse drag at exact center of angle handle -> changes angle to 90deg, keeps stop-2 at 100%
+      await page.mouse.move(angleBox.x + angleBox.width / 2, angleBox.y + angleBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(cx + 120, cy, { steps: 6 });
+      await page.mouse.up();
+      await expect(cssOutput).toHaveText(
+        'background-image: linear-gradient(90deg, rgb(56 189 248) 0%, rgb(139 92 246) 100%);',
+      );
+
+      // 2. Return to 135deg, then real mouse drag at exact center of 100% endpoint stop -> angle stays 135deg, stop-2 moves inward
+      await page.getByTestId('angle-preset-135').click();
+      const endBoxAt135 = await page.getByTestId('canvas-stop-handle-stop-2').boundingBox();
+      if (!endBoxAt135) {
+        throw new Error(`Expected stop-2 box at 135deg for ${ratio}`);
+      }
+      await page.mouse.move(
+        endBoxAt135.x + endBoxAt135.width / 2,
+        endBoxAt135.y + endBoxAt135.height / 2,
+      );
+      await page.mouse.down();
+      await page.mouse.move(cx, cy, { steps: 6 });
+      await page.mouse.up();
+
+      const cssAfterEndDrag = (await cssOutput.textContent()) ?? '';
+      expect(cssAfterEndDrag).toContain('linear-gradient(135deg,');
+      expect(cssAfterEndDrag).not.toContain('rgb(139 92 246) 100%');
+
+      // Restore stop-2 back to 100% for next ratio
+      const stop2Input = page.getByRole('spinbutton', { name: 'ストップ 2 の位置' });
+      await stop2Input.fill('100');
+      await stop2Input.press('Enter');
+    }
+
+    // 3. Real mouse drag of 0% endpoint stop (stop-1) across stop-2 (at 40%) reorders stops
+    await page.getByTestId('canvas-ratio-1:1').click();
+    await page.getByTestId('angle-preset-90').click();
+    const stop2Input = page.getByRole('spinbutton', { name: 'ストップ 2 の位置' });
+    await stop2Input.fill('40');
+    await stop2Input.press('Enter');
+
+    const previewBox = await page.getByTestId('gradient-preview-box').boundingBox();
+    const stop1Box = await page.getByTestId('canvas-stop-handle-stop-1').boundingBox();
+    if (!previewBox || !stop1Box) {
+      throw new Error('Expected stop-1 and preview boxes for crossing');
+    }
+
+    await page.mouse.move(stop1Box.x + stop1Box.width / 2, stop1Box.y + stop1Box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      previewBox.x + previewBox.width * 0.8,
+      previewBox.y + previewBox.height / 2,
+      { steps: 8 },
+    );
+    await page.mouse.up();
+
+    // Violet (40%) is now first, Cyan (~80%) crossed after it
+    await expect(cssOutput).toContainText(
+      /linear-gradient\(90deg, rgb\(139 92 246\) 40%, rgb\(56 189 248\) (79|80|81)%\)/,
+    );
+  });
+
+  test('releases direction-line and StopTrack empty-click gestures cleanly on outside pointerup without adding stops or getting stuck', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/');
+
+    const cssOutput = page.getByTestId('gradient-css');
+    await page.getByTestId('angle-preset-90').click();
+
+    const previewBox = await page.getByTestId('gradient-preview-box').boundingBox();
+    const trackBarBox = await page.getByTestId('stop-track-bar').boundingBox();
+    if (!previewBox || !trackBarBox) {
+      throw new Error('Expected previewBox and trackBarBox');
+    }
+    const cx = previewBox.x + previewBox.width / 2;
+    const cy = previewBox.y + previewBox.height / 2;
+
+    // 1. Direction line pointerdown -> drag outside Canvas -> pointerup outside: must NOT add stop and must NOT lock state
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(10, 10, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.locator('[data-testid^="stop-item-"]')).toHaveCount(2);
+
+    // Verify Canvas is NOT stuck: real click on empty direction line center adds stop-3 at ~50%
+    await page.mouse.click(cx, cy);
+    await expect(page.locator('[data-testid^="stop-item-"]')).toHaveCount(3);
+    await expect(cssOutput).toContainText(/rgb\(56 189 248\) (49|50|51)%/);
+
+    // 2. StopTrack empty bar pointerdown -> drag outside StopTrack -> pointerup outside: must NOT add stop and must NOT lock state
+    const trackEmptyX = trackBarBox.x + trackBarBox.width * 0.25;
+    const trackCenterY = trackBarBox.y + trackBarBox.height / 2;
+    await page.mouse.move(trackEmptyX, trackCenterY);
+    await page.mouse.down();
+    await page.mouse.move(trackEmptyX, Math.max(10, trackBarBox.y - 140), { steps: 6 });
+    await page.mouse.up();
+    await expect(page.locator('[data-testid^="stop-item-"]')).toHaveCount(3);
+
+    // Verify StopTrack is NOT stuck: real click on empty bar adds stop-4 at ~25%
+    await page.mouse.click(trackEmptyX, trackCenterY);
+    await expect(page.locator('[data-testid^="stop-item-"]')).toHaveCount(4);
+    await expect(cssOutput).toContainText(/rgb\(56 189 248\) (24|25|26)%/);
+
+    // 3. Angle handle pointer capture tracks even when dragged far outside Canvas stage
+    const angleBox = await page.getByTestId('canvas-angle-handle').boundingBox();
+    if (!angleBox) {
+      throw new Error('Expected angleBox');
+    }
+    await page.mouse.move(angleBox.x + angleBox.width / 2, angleBox.y + angleBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(cx, 10, { steps: 6 });
+    await page.mouse.up();
+    await expect(cssOutput).toContainText('linear-gradient(0deg,');
+  });
+
+  test('commits prior gesture and isolates cancel rollback during concurrent cross-UI edits on the same operationKey', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/');
+
+    const cssOutput = page.getByTestId('gradient-css');
+    const previewBox = await page.getByTestId('gradient-preview-box').boundingBox();
+    const angleBox = await page.getByTestId('canvas-angle-handle').boundingBox();
+    const dialBox = await page.getByTestId('angle-dial').boundingBox();
+    if (!previewBox || !angleBox || !dialBox) {
+      throw new Error('Expected preview, angle handle, and dial boxes');
+    }
+    const cx = previewBox.x + previewBox.width / 2;
+    const cy = previewBox.y + previewBox.height / 2;
+
+    // --- Part A: Canvas Angle Handle ('set-angle') vs AngleDial ('set-angle') ---
+    // 1. Real mouse starts dragging Canvas Angle Handle from 135deg -> 90deg (keep mouse pressed!)
+    await page.mouse.move(angleBox.x + angleBox.width / 2, angleBox.y + angleBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(cx + 120, cy, { steps: 6 });
+    await expect(cssOutput).toContainText('linear-gradient(90deg,');
+
+    // 2. While Canvas Angle drag is still active, AngleDial starts a second gesture (touch pointerId 77 -> 180deg)
+    const angleDial = page.getByTestId('angle-dial');
+    await angleDial.evaluate((el, rect) => {
+      const dialCx = rect.x + rect.width / 2;
+      const dialCy = rect.y + rect.height / 2;
+      el.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 77,
+          pointerType: 'touch',
+          clientX: dialCx,
+          clientY: dialCy + 24,
+        }),
+      );
+    }, dialBox);
+    await expect(cssOutput).toContainText('linear-gradient(180deg,');
+
+    // 3. AngleDial gesture cancels -> must roll back ONLY to Canvas gesture's committed 90deg (NOT initial 135deg!)
+    await angleDial.evaluate((el) => {
+      el.dispatchEvent(
+        new PointerEvent('pointercancel', {
+          bubbles: true,
+          pointerId: 77,
+          pointerType: 'touch',
+        }),
+      );
+    });
+    await expect(cssOutput).toContainText('linear-gradient(90deg,');
+
+    // 4. Held mouse on Canvas Angle Handle moves & releases -> superseded gesture must NOT overwrite committed 90deg
+    await page.mouse.move(cx - 120, cy, { steps: 4 });
+    await page.mouse.up();
+    await expect(cssOutput).toContainText('linear-gradient(90deg,');
+
+    // --- Part B: Canvas Stop 1 ('stop-position:stop-1') vs StopTrack Stop 1 ('stop-position:stop-1') ---
+    const stop1CanvasBox = await page.getByTestId('canvas-stop-handle-stop-1').boundingBox();
+    const trackBarBox = await page.getByTestId('stop-track-bar').boundingBox();
+    if (!stop1CanvasBox || !trackBarBox) {
+      throw new Error('Expected stop-1 canvas handle and track bar boxes');
+    }
+
+    // 1. Real mouse drags Canvas stop-1 from 0% -> ~30% (keep mouse pressed!)
+    await page.mouse.move(
+      stop1CanvasBox.x + stop1CanvasBox.width / 2,
+      stop1CanvasBox.y + stop1CanvasBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(previewBox.x + previewBox.width * 0.3, cy, { steps: 6 });
+    const cssAfterCanvasStop = (await cssOutput.textContent()) ?? '';
+    expect(cssAfterCanvasStop).toMatch(/rgb\(56 189 248\) (29|30|31)%/);
+
+    // 2. While Canvas stop-1 drag is still active, StopTrack stop-1 starts a second gesture (touch pointerId 88 -> ~70%)
+    const trackStop1 = page.getByTestId('track-stop-handle-stop-1');
+    await trackStop1.evaluate((el, rect) => {
+      const y = rect.y + rect.height / 2;
+      el.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 88,
+          pointerType: 'touch',
+          clientX: rect.x + rect.width * 0.3,
+          clientY: y,
+        }),
+      );
+      el.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          pointerId: 88,
+          pointerType: 'touch',
+          clientX: rect.x + rect.width * 0.7,
+          clientY: y,
+        }),
+      );
+    }, trackBarBox);
+    await expect(cssOutput).toContainText(/rgb\(56 189 248\) (69|70|71)%/);
+
+    // 3. StopTrack stop-1 cancels -> must revert ONLY to Canvas gesture's committed ~30% (NOT 0%!)
+    await trackStop1.evaluate((el) => {
+      el.dispatchEvent(
+        new PointerEvent('pointercancel', {
+          bubbles: true,
+          pointerId: 88,
+          pointerType: 'touch',
+        }),
+      );
+    });
+    await expect(cssOutput).toHaveText(cssAfterCanvasStop);
+
+    // 4. Held mouse on Canvas stop-1 moves & releases -> superseded gesture must NOT disturb committed ~30%
+    await page.mouse.move(previewBox.x + previewBox.width * 0.85, cy, { steps: 4 });
+    await page.mouse.up();
+    await expect(cssOutput).toHaveText(cssAfterCanvasStop);
+
+    // 5. Next fresh real mouse drag on Canvas stop-1 works normally
+    const stop1FreshBox = await page.getByTestId('canvas-stop-handle-stop-1').boundingBox();
+    if (!stop1FreshBox) {
+      throw new Error('Expected fresh stop-1 box');
+    }
+    await page.mouse.move(
+      stop1FreshBox.x + stop1FreshBox.width / 2,
+      stop1FreshBox.y + stop1FreshBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(previewBox.x + previewBox.width * 0.5, cy, { steps: 6 });
+    await page.mouse.up();
+    await expect(cssOutput).toContainText(/rgb\(56 189 248\) (49|50|51)%/);
   });
 });

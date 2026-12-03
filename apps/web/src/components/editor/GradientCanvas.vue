@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
+  CANVAS_ANGLE_HANDLE_OFFSET,
   CANVAS_ASPECT_RATIOS,
+  CANVAS_STAGE_EDGE_PADDING,
   computeCanvasPreviewRect,
   type CanvasAspectRatio,
   type Rect2D,
@@ -56,10 +58,8 @@ onBeforeUnmount(() => {
   resizeObserver = null;
 });
 
-const angleHandleOffset = computed(() =>
-  stageWidth.value > 0 && stageWidth.value < 440 ? 20 : 24,
-);
-const edgePadding = computed(() => (stageWidth.value > 0 && stageWidth.value < 440 ? 16 : 20));
+const angleHandleOffset = computed(() => CANVAS_ANGLE_HANDLE_OFFSET);
+const edgePadding = computed(() => CANVAS_STAGE_EDGE_PADDING);
 
 const previewRect = computed<Rect2D>(() =>
   computeCanvasPreviewRect(stageWidth.value, stageHeight.value, props.aspectRatio, {
@@ -210,7 +210,7 @@ const previewFillStyle = computed(() => ({
 .gradient-canvas__stage {
   position: relative;
   width: 100%;
-  height: clamp(270px, 44vh, 460px);
+  height: clamp(300px, 46vh, 480px);
   background-color: var(--color-canvas);
   overflow: hidden;
 }
@@ -233,7 +233,7 @@ const previewFillStyle = computed(() => ({
   }
 
   .gradient-canvas__stage {
-    height: 256px;
+    height: 280px;
   }
 }
 

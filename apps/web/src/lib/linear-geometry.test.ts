@@ -1,10 +1,14 @@
 import { angle, linearAngleDirection, linearSideOrCornerDirection } from '@gradator/core';
 import { describe, expect, it } from 'vitest';
 import {
+  CANVAS_ANGLE_HANDLE_OFFSET,
   CANVAS_ASPECT_RATIOS,
+  CANVAS_HANDLE_HIT_RADIUS,
+  CANVAS_STAGE_EDGE_PADDING,
   computeAngleFromCenter,
   computeCanvasPreviewRect,
   computeLinearGradientLine,
+  distancePointToSegment,
   getStopPointOnLine,
   projectPointToLinearPercent,
   resolveLinearAngleDegrees,
@@ -127,40 +131,58 @@ describe('linear-geometry', () => {
     });
   });
 
-  describe('computeCanvasPreviewRect (orbit containment & resize safety)', () => {
-    it('keeps endpoints and offset angle handle inside stage for all 360deg across all aspect ratios and stage sizes', () => {
+  describe('computeCanvasPreviewRect (orbit containment, non-overlapping handles, resize safety)', () => {
+    it('keeps 100% stop and angle handle hit circles strictly disjoint and inside stage for all 360deg across desktop & mobile', () => {
+      expect(CANVAS_ANGLE_HANDLE_OFFSET).toBeGreaterThan(CANVAS_HANDLE_HIT_RADIUS * 2);
+
       const stages = [
-        { width: 760, height: 460 },
-        { width: 640, height: 360 },
-        { width: 351, height: 280 },
+        { width: 820, height: 440 },
+        { width: 640, height: 340 },
+        { width: 357, height: 280 },
       ];
 
       for (const stage of stages) {
         for (const ratio of CANVAS_ASPECT_RATIOS) {
-          const offset = 24;
-          const padding = 16;
           const box = computeCanvasPreviewRect(stage.width, stage.height, ratio, {
-            angleHandleOffset: offset,
-            edgePadding: padding,
+            angleHandleOffset: CANVAS_ANGLE_HANDLE_OFFSET,
+            edgePadding: CANVAS_STAGE_EDGE_PADDING,
           });
 
           expect(box.width).toBeGreaterThan(0);
           expect(box.height).toBeGreaterThan(0);
-          // Centered horizontally and vertically
           expect(box.x + box.width / 2).toBeCloseTo(stage.width / 2, 5);
           expect(box.y + box.height / 2).toBeCloseTo(stage.height / 2, 5);
 
           for (let deg = 0; deg < 360; deg += 5) {
-            const line = computeLinearGradientLine(box, deg, offset)!;
+            const line = computeLinearGradientLine(box, deg, CANVAS_ANGLE_HANDLE_OFFSET)!;
+
+            // 100% stop hit circle and angle handle hit circle must NEVER overlap (including 135deg)
+            const centerDistance = Math.hypot(
+              line.angleHandle.x - line.end.x,
+              line.angleHandle.y - line.end.y,
+            );
+            expect(centerDistance).toBeCloseTo(CANVAS_ANGLE_HANDLE_OFFSET, 5);
+            expect(centerDistance).toBeGreaterThan(CANVAS_HANDLE_HIT_RADIUS * 2);
+
+            // Full hit circle (center ± CANVAS_HANDLE_HIT_RADIUS) stays inside stage
             for (const pt of [line.start, line.end, line.angleHandle]) {
-              expect(pt.x).toBeGreaterThanOrEqual(padding - 0.5);
-              expect(pt.x).toBeLessThanOrEqual(stage.width - padding + 0.5);
-              expect(pt.y).toBeGreaterThanOrEqual(padding - 0.5);
-              expect(pt.y).toBeLessThanOrEqual(stage.height - padding + 0.5);
+              expect(pt.x - CANVAS_HANDLE_HIT_RADIUS).toBeGreaterThanOrEqual(0);
+              expect(pt.x + CANVAS_HANDLE_HIT_RADIUS).toBeLessThanOrEqual(stage.width);
+              expect(pt.y - CANVAS_HANDLE_HIT_RADIUS).toBeGreaterThanOrEqual(0);
+              expect(pt.y + CANVAS_HANDLE_HIT_RADIUS).toBeLessThanOrEqual(stage.height);
             }
           }
         }
       }
+    });
+
+    it('computes accurate point-to-segment distance for direction-line release bounds', () => {
+      const start = { x: 100, y: 100 };
+      const end = { x: 200, y: 100 };
+      expect(distancePointToSegment({ x: 150, y: 100 }, start, end)).toBe(0);
+      expect(distancePointToSegment({ x: 150, y: 108 }, start, end)).toBe(8);
+      expect(distancePointToSegment({ x: 80, y: 100 }, start, end)).toBe(20);
+      expect(distancePointToSegment({ x: 230, y: 140 }, start, end)).toBeCloseTo(50, 6);
     });
 
     it('handles zero-size and tiny stages without NaN or negative dimensions', () => {

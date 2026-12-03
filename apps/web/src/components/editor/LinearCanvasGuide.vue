@@ -3,8 +3,10 @@ import type { ColorStop, LinearDirection } from '@gradator/core';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { formatColorCss, normalizeHue } from '../../lib/color-adapter.ts';
 import {
+  CANVAS_HANDLE_HIT_RADIUS,
   computeAngleFromCenter,
   computeLinearGradientLine,
+  distancePointToSegment,
   getStopPointOnLine,
   projectPointToLinearPercent,
   resolveLinearAngleDegrees,
@@ -65,6 +67,7 @@ interface StopDragState {
 interface LineTapState {
   readonly kind: 'line-tap';
   readonly pointerId: number;
+  readonly captureEl: Element;
   readonly startX: number;
   readonly startY: number;
   moved: boolean;
@@ -73,9 +76,11 @@ interface LineTapState {
 type ActiveCanvasInteraction = AngleDragState | StopDragState | LineTapState;
 
 const LINE_TAP_THRESHOLD_PX = 4;
+const LINE_HIT_STROKE_HALF_WIDTH = 9;
 
 const svgRef = ref<SVGSVGElement | null>(null);
 let activeInteraction: ActiveCanvasInteraction | null = null;
+let removeLineFallbackListeners: (() => void) | null = null;
 
 const resolvedAngle = computed(() =>
   resolveLinearAngleDegrees(props.direction, props.previewRect.width, props.previewRect.height),
@@ -144,11 +149,12 @@ function getStagePoint(event: PointerEvent): Point2D | null {
   };
 }
 
-function setCaptureSafely(el: Element, pointerId: number): void {
+function setCaptureSafely(el: Element, pointerId: number): boolean {
   try {
     el.setPointerCapture(pointerId);
+    return el.hasPointerCapture(pointerId);
   } catch {
-    // Ignore when synthetic pointer events do not support pointer capture
+    return false;
   }
 }
 
@@ -160,6 +166,35 @@ function releaseCaptureSafely(el: Element, pointerId: number): void {
   } catch {
     // Ignore when capture is not held
   }
+}
+
+function clearLineFallbackListeners(): void {
+  if (removeLineFallbackListeners !== null) {
+    removeLineFallbackListeners();
+    removeLineFallbackListeners = null;
+  }
+}
+
+function attachLineFallbackListeners(pointerId: number): void {
+  clearLineFallbackListeners();
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const onWindowEnd = (event: PointerEvent): void => {
+    if (event.pointerId !== pointerId) {
+      return;
+    }
+    if (activeInteraction?.kind === 'line-tap' && activeInteraction.pointerId === pointerId) {
+      activeInteraction = null;
+    }
+    clearLineFallbackListeners();
+  };
+  window.addEventListener('pointerup', onWindowEnd, false);
+  window.addEventListener('pointercancel', onWindowEnd, false);
+  removeLineFallbackListeners = () => {
+    window.removeEventListener('pointerup', onWindowEnd, false);
+    window.removeEventListener('pointercancel', onWindowEnd, false);
+  };
 }
 
 function handleAnglePointerDown(event: PointerEvent): void {
@@ -429,9 +464,17 @@ function handleLinePointerDown(event: PointerEvent): void {
     return;
   }
   event.stopPropagation();
+
+  const target = event.currentTarget as Element;
+  const captured = setCaptureSafely(target, event.pointerId);
+  if (!captured) {
+    attachLineFallbackListeners(event.pointerId);
+  }
+
   activeInteraction = {
     kind: 'line-tap',
     pointerId: event.pointerId,
+    captureEl: target,
     startX: event.clientX,
     startY: event.clientY,
     moved: false,
@@ -465,11 +508,24 @@ function handleLinePointerUp(event: PointerEvent): void {
   }
   const tap = activeInteraction;
   activeInteraction = null;
-  if (tap.moved || !line.value) {
+  clearLineFallbackListeners();
+  releaseCaptureSafely(tap.captureEl, tap.pointerId);
+
+  const releaseDist = Math.hypot(event.clientX - tap.startX, event.clientY - tap.startY);
+  if (tap.moved || releaseDist > LINE_TAP_THRESHOLD_PX || !line.value) {
     return;
   }
   const point = getStagePoint(event);
   if (!point) {
+    return;
+  }
+  if (
+    point.x < 0 ||
+    point.x > props.stageWidth ||
+    point.y < 0 ||
+    point.y > props.stageHeight ||
+    distancePointToSegment(point, line.value.start, line.value.end) > LINE_HIT_STROKE_HALF_WIDTH
+  ) {
     return;
   }
   const projected = projectPointToLinearPercent(line.value, point, { clamp: true });
@@ -483,11 +539,26 @@ function handleLinePointerCancel(event: PointerEvent): void {
     activeInteraction.kind === 'line-tap' &&
     activeInteraction.pointerId === event.pointerId
   ) {
+    const tap = activeInteraction;
     activeInteraction = null;
+    clearLineFallbackListeners();
+    releaseCaptureSafely(tap.captureEl, tap.pointerId);
+  }
+}
+
+function handleLineLostPointerCapture(event: PointerEvent): void {
+  if (
+    activeInteraction !== null &&
+    activeInteraction.kind === 'line-tap' &&
+    activeInteraction.pointerId === event.pointerId
+  ) {
+    activeInteraction = null;
+    clearLineFallbackListeners();
   }
 }
 
 onBeforeUnmount(() => {
+  clearLineFallbackListeners();
   if (activeInteraction === null) {
     return;
   }
@@ -590,33 +661,10 @@ onBeforeUnmount(() => {
       @pointermove="handleLinePointerMove"
       @pointerup="handleLinePointerUp"
       @pointercancel="handleLinePointerCancel"
+      @lostpointercapture="handleLineLostPointerCapture"
     />
 
-    <!-- Outward-offset circular angle handle (never overlaps 100% stop handle) -->
-    <g
-      class="linear-guide__angle-handle"
-      :transform="`translate(${line.angleHandle.x}, ${line.angleHandle.y})`"
-      role="slider"
-      tabindex="0"
-      aria-label="Canvas グラデーション角度ハンドル"
-      :aria-valuemin="0"
-      :aria-valuemax="359"
-      :aria-valuenow="Math.round(resolvedAngle)"
-      :aria-valuetext="`${Math.round(resolvedAngle)}度`"
-      data-testid="canvas-angle-handle"
-      @pointerdown="handleAnglePointerDown"
-      @pointermove="handleAnglePointerMove"
-      @pointerup="handleAnglePointerUp"
-      @pointercancel="handleAnglePointerCancel"
-      @lostpointercapture="handleAngleLostPointerCapture"
-      @keydown="handleAngleKeyDown"
-    >
-      <circle r="22" class="linear-guide__hit-target" />
-      <circle r="9" class="linear-guide__angle-knob" />
-      <circle r="3" class="linear-guide__angle-dot" />
-    </g>
-
-    <!-- Square colored stop handles (selected stop rendered last = top layer) -->
+    <!-- Square colored stop handles (circular 18px hit target disjoint from 40px-offset angle handle) -->
     <g
       v-for="handle in orderedStopHandles"
       :key="handle.id"
@@ -639,7 +687,7 @@ onBeforeUnmount(() => {
       @lostpointercapture="handleStopLostPointerCapture"
       @keydown="handleStopKeyDown(handle, $event)"
     >
-      <rect x="-22" y="-22" width="44" height="44" class="linear-guide__hit-target" />
+      <circle :r="CANVAS_HANDLE_HIT_RADIUS" class="linear-guide__hit-target" />
       <rect x="-10" y="-10" width="20" height="20" rx="4" class="linear-guide__stop-frame" />
       <rect
         x="-7"
@@ -650,6 +698,30 @@ onBeforeUnmount(() => {
         :fill="handle.cssColor"
         class="linear-guide__stop-swatch"
       />
+    </g>
+
+    <!-- Outward-offset circular angle handle rendered on top layer & disjoint from 100% stop handle -->
+    <g
+      class="linear-guide__angle-handle"
+      :transform="`translate(${line.angleHandle.x}, ${line.angleHandle.y})`"
+      role="slider"
+      tabindex="0"
+      aria-label="Canvas グラデーション角度ハンドル"
+      :aria-valuemin="0"
+      :aria-valuemax="359"
+      :aria-valuenow="Math.round(resolvedAngle)"
+      :aria-valuetext="`${Math.round(resolvedAngle)}度`"
+      data-testid="canvas-angle-handle"
+      @pointerdown="handleAnglePointerDown"
+      @pointermove="handleAnglePointerMove"
+      @pointerup="handleAnglePointerUp"
+      @pointercancel="handleAnglePointerCancel"
+      @lostpointercapture="handleAngleLostPointerCapture"
+      @keydown="handleAngleKeyDown"
+    >
+      <circle :r="CANVAS_HANDLE_HIT_RADIUS" class="linear-guide__hit-target" />
+      <circle r="9" class="linear-guide__angle-knob" />
+      <circle r="3" class="linear-guide__angle-dot" />
     </g>
   </svg>
 </template>

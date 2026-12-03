@@ -61,17 +61,20 @@ export interface UseGradientStateOptions {
 export interface PendingTransactionInfo {
   readonly id: number;
   readonly operationKey: string;
+  readonly gestureId?: number;
 }
 
 export interface PendingTransactionMatcher {
   readonly operationKey?: string;
   readonly transactionId?: number;
+  readonly gestureId?: number;
 }
 
 export interface OperationApplyOptions {
   readonly commit?: boolean;
   readonly operationKey?: string;
   readonly transactionId?: number;
+  readonly gestureId?: number;
   readonly reason?: string;
 }
 
@@ -79,6 +82,7 @@ export interface LiveEditOptions {
   readonly commit?: boolean;
   readonly operationKey?: string;
   readonly transactionId?: number;
+  readonly gestureId?: number;
 }
 
 export interface GradientStateOperationSuccess extends GradientOperationSuccess<Gradient> {
@@ -303,6 +307,7 @@ interface PendingTransaction {
   readonly id: number;
   readonly base: Gradient;
   readonly operationKey: string;
+  readonly gestureId?: number;
 }
 
 function matchesPendingTransaction(
@@ -319,6 +324,9 @@ function matchesPendingTransaction(
     return false;
   }
   if (target.operationKey !== undefined && tx.operationKey !== target.operationKey) {
+    return false;
+  }
+  if (target.gestureId !== undefined && tx.gestureId !== target.gestureId) {
     return false;
   }
   return true;
@@ -487,6 +495,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
     const operationKey = applyOptions?.operationKey ?? applyOptions?.reason ?? 'update';
     const reason = applyOptions?.reason ?? operationKey;
     const requestedTxId = applyOptions?.transactionId;
+    const requestedGestureId = applyOptions?.gestureId;
 
     // Reject stale live updates belonging to a superseded transaction
     if (
@@ -494,19 +503,30 @@ export function useGradientState(options?: UseGradientStateOptions) {
       requestedTxId !== undefined &&
       (pendingTransaction === null ||
         pendingTransaction.id !== requestedTxId ||
-        pendingTransaction.operationKey !== operationKey)
+        pendingTransaction.operationKey !== operationKey ||
+        (requestedGestureId !== undefined && pendingTransaction.gestureId !== requestedGestureId))
     ) {
       return { ok: true, gradient: gradient.value };
     }
 
-    // Flush any pending live edit before starting a different or discrete operation
-    // so previous state never carries over into an unrelated transaction.
+    // Flush any pending live edit before starting a discrete operation, a
+    // different operationKey, or a distinct gestureId on the same operationKey
+    // so a subsequent cancel can never roll back the prior gesture's result.
+    const isDifferentGesture =
+      requestedGestureId !== undefined &&
+      pendingTransaction !== null &&
+      pendingTransaction.gestureId !== requestedGestureId;
+
     if (
       pendingTransaction !== null &&
-      (commit || pendingTransaction.operationKey !== operationKey)
+      (commit || pendingTransaction.operationKey !== operationKey || isDifferentGesture)
     ) {
       commitPending(
-        { operationKey: pendingTransaction.operationKey, transactionId: pendingTransaction.id },
+        {
+          operationKey: pendingTransaction.operationKey,
+          transactionId: pendingTransaction.id,
+          gestureId: pendingTransaction.gestureId,
+        },
         pendingTransaction.operationKey,
       );
     }
@@ -531,8 +551,14 @@ export function useGradientState(options?: UseGradientStateOptions) {
 
     if (pendingTransaction === null) {
       nextTransactionId += 1;
-      pendingTransaction = { id: nextTransactionId, base: current, operationKey };
-      activeTransactionRef.value = { id: nextTransactionId, operationKey };
+      pendingTransaction =
+        requestedGestureId === undefined
+          ? { id: nextTransactionId, base: current, operationKey }
+          : { id: nextTransactionId, base: current, operationKey, gestureId: requestedGestureId };
+      activeTransactionRef.value =
+        requestedGestureId === undefined
+          ? { id: nextTransactionId, operationKey }
+          : { id: nextTransactionId, operationKey, gestureId: requestedGestureId };
       hasPendingCommit.value = true;
     }
 
@@ -586,6 +612,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
         commit,
         operationKey,
         transactionId: editOptions?.transactionId,
+        gestureId: editOptions?.gestureId,
         reason: operationKey,
       },
     );
@@ -602,6 +629,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
       commit,
       operationKey,
       transactionId: editOptions?.transactionId,
+      gestureId: editOptions?.gestureId,
       reason: operationKey,
     });
   }
@@ -620,6 +648,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
         commit,
         operationKey,
         transactionId: editOptions?.transactionId,
+        gestureId: editOptions?.gestureId,
         reason: operationKey,
       },
     );
@@ -659,6 +688,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
         commit,
         operationKey,
         transactionId: editOptions?.transactionId,
+        gestureId: editOptions?.gestureId,
         reason: operationKey,
       },
     );

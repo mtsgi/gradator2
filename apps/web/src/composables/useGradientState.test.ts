@@ -595,4 +595,52 @@ describe('useGradientState', () => {
     ).toBe(true);
     expect(state.serializedCss.value).not.toBeNull();
   });
+
+  it('flushes and isolates transactions when distinct gestureIds share the same operationKey', () => {
+    const commits: GradientCommitEvent[] = [];
+    const state = useGradientState({ onCommit: (e) => commits.push(e) });
+
+    const tx1 = state.setAngleDegrees(90, {
+      commit: false,
+      operationKey: 'set-angle',
+      gestureId: 1,
+    });
+    if (!tx1.ok || tx1.transactionId === undefined) {
+      throw new Error('Expected tx1 id');
+    }
+
+    const tx2 = state.setAngleDegrees(200, {
+      commit: false,
+      operationKey: 'set-angle',
+      gestureId: 2,
+    });
+    if (!tx2.ok || tx2.transactionId === undefined) {
+      throw new Error('Expected tx2 id');
+    }
+
+    expect(tx2.transactionId).not.toBe(tx1.transactionId);
+    expect(commits).toHaveLength(1);
+    expect(state.angleDegrees.value).toBe(200);
+
+    // Stale cancel referencing gesture 1 must be ignored
+    expect(
+      state.cancelPending({
+        operationKey: 'set-angle',
+        transactionId: tx1.transactionId,
+        gestureId: 1,
+      }),
+    ).toBe(false);
+    expect(state.angleDegrees.value).toBe(200);
+
+    // Canceling gesture 2 reverts to gesture 1's committed 90deg, not initial 135deg
+    expect(
+      state.cancelPending({
+        operationKey: 'set-angle',
+        transactionId: tx2.transactionId,
+        gestureId: 2,
+      }),
+    ).toBe(true);
+    expect(state.angleDegrees.value).toBe(90);
+    expect(commits).toHaveLength(1);
+  });
 });
