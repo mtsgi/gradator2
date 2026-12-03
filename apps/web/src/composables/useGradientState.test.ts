@@ -18,19 +18,31 @@ import {
 } from './useGradientState.ts';
 
 describe('useGradientState', () => {
-  it('initializes with a valid default 2-stop gradient containing both srgb and hsl stops', () => {
+  it('initializes with a valid default 2-stop srgb linear gradient and keeps PoC default helper', () => {
     const state = useGradientState();
 
     expect(state.gradient.value.kind).toBe('linear');
     expect(state.gradient.value.repeating).toBe(false);
     expect(state.colorStops.value).toHaveLength(2);
+    expect(state.colorStops.value[0].id).toBe('stop-1');
+    expect(state.colorStops.value[1].id).toBe('stop-2');
     expect(state.colorStops.value[0].color.space).toBe('srgb');
-    expect(state.colorStops.value[1].color.space).toBe('hsl');
+    expect(state.colorStops.value[1].color.space).toBe('srgb');
+    expect(state.canRemoveStop.value).toBe(false);
     expect(state.validation.value.valid).toBe(true);
     expect(state.validation.value.warnings).toEqual([]);
     expect(state.functionName.value).toBe('linear-gradient');
-    expect(state.serializedCss.value).toContain('linear-gradient(135deg,');
+    expect(state.serializedCss.value).toBe(
+      'linear-gradient(135deg, rgb(56 189 248) 0%, rgb(139 92 246) 100%)',
+    );
+    expect(state.horizontalTrackCss.value).toBe(
+      'linear-gradient(90deg, rgb(56 189 248) 0%, rgb(139 92 246) 100%)',
+    );
     expect(state.declaration.value.ok).toBe(true);
+
+    const pocState = useGradientState({ initialGradient: createDefaultPocGradient() });
+    expect(pocState.colorStops.value[0].color.space).toBe('srgb');
+    expect(pocState.colorStops.value[1].color.space).toBe('hsl');
   });
 
   it('maintains shallowRef identity on no-op discrete updates', () => {
@@ -113,6 +125,7 @@ describe('useGradientState', () => {
   it('restores the starting snapshot without committing on matching cancelPending', () => {
     const commits: GradientCommitEvent[] = [];
     const state = useGradientState({
+      initialGradient: createDefaultPocGradient(),
       onCommit: (event) => commits.push(event),
     });
 
@@ -143,6 +156,7 @@ describe('useGradientState', () => {
   it('ignores delayed commit/cancel/live events from superseded or unrelated operations', () => {
     const commits: GradientCommitEvent[] = [];
     const state = useGradientState({
+      initialGradient: createDefaultPocGradient(),
       onCommit: (event) => commits.push(event),
     });
 
@@ -231,6 +245,7 @@ describe('useGradientState', () => {
   it('prevents delayed live updates from reopening, committing, or canceling transactions while allowing the next operation on the same control', () => {
     const commits: GradientCommitEvent[] = [];
     const state = useGradientState({
+      initialGradient: createDefaultPocGradient(),
       onCommit: (event) => commits.push(event),
     });
 
@@ -458,5 +473,174 @@ describe('useGradientState', () => {
     state.setKind('linear');
     expect(state.gradient.value.kind).toBe('linear');
     expect(state.functionName.value).toBe('repeating-linear-gradient');
+  });
+
+  it('atomically updates stop position and array order on crossing, and restores both on cancel', () => {
+    const commits: GradientCommitEvent[] = [];
+    const state = useGradientState({ onCommit: (e) => commits.push(e) });
+
+    // Add a middle stop at 50% -> [stop-1@0%, stop-3@50%, stop-2@100%]
+    const added = state.addColorStopAt(50);
+    expect(added.ok).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-1', 'stop-3', 'stop-2']);
+    expect(state.selectedStopId.value).toBe('stop-3');
+    expect(commits).toHaveLength(1);
+
+    // Live drag stop-1 past stop-3 to 75% -> order becomes [stop-3@50%, stop-1@75%, stop-2@100%]
+    const live = state.setStopPositionAndOrder('stop-1', 75, { commit: false });
+    if (!live.ok || live.transactionId === undefined) {
+      throw new Error('Expected live transaction id');
+    }
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-3', 'stop-1', 'stop-2']);
+    expect(state.colorStops.value[1].position).toEqual(percentage(75));
+
+    // Cancel restores BOTH position (0%) AND original array order ([stop-1, stop-3, stop-2])
+    expect(
+      state.cancelPending({
+        operationKey: 'stop-position:stop-1',
+        transactionId: live.transactionId,
+      }),
+    ).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-1', 'stop-3', 'stop-2']);
+    expect(state.colorStops.value[0].position).toEqual(percentage(0));
+    expect(commits).toHaveLength(1);
+
+    // Crossing and committing updates order in a single commit
+    const live2 = state.setStopPositionAndOrder('stop-1', 75, { commit: false });
+    if (!live2.ok || live2.transactionId === undefined) {
+      throw new Error('Expected live2 transaction id');
+    }
+    expect(
+      state.commitPending({
+        operationKey: 'stop-position:stop-1',
+        transactionId: live2.transactionId,
+      }),
+    ).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-3', 'stop-1', 'stop-2']);
+    expect(commits).toHaveLength(2);
+  });
+
+  it('supports adding near selected, duplicating hard stops, reordering same-position stops, and enforces minimum 2 stops', () => {
+    const state = useGradientState();
+
+    // Cannot remove when only 2 stops exist
+    expect(state.canRemoveStop.value).toBe(false);
+    state.removeColorStop('stop-1');
+    expect(state.colorStops.value).toHaveLength(2);
+    expect(state.commitCount.value).toBe(0);
+
+    // Add near selected (stop-1@0% -> midpoint 50%, copying stop-1 color)
+    const nearRes = state.addColorStopNearSelected();
+    expect(nearRes.ok).toBe(true);
+    expect(state.colorStops.value).toHaveLength(3);
+    expect(state.canRemoveStop.value).toBe(true);
+    const addedStop = state.colorStops.value[1];
+    expect(addedStop.position).toEqual(percentage(50));
+    expect(addedStop.color).toEqual(state.colorStops.value[0].color);
+    expect(state.selectedStopId.value).toBe(addedStop.id);
+
+    // Duplicate creates hard stop at exact same position & selects duplicate
+    const dupRes = state.duplicateColorStop(addedStop.id);
+    expect(dupRes.ok).toBe(true);
+    expect(state.colorStops.value).toHaveLength(4);
+    const dupStop = state.colorStops.value[2];
+    expect(dupStop.position).toEqual(percentage(50));
+    expect(state.selectedStopId.value).toBe(dupStop.id);
+
+    // Reorder same-position hard stops works cleanly
+    state.reorderStop(dupStop.id, 'prev');
+    expect(state.colorStops.value[1].id).toBe(dupStop.id);
+    expect(state.colorStops.value[2].id).toBe(addedStop.id);
+
+    // Reordering non-equal neighbor is a safe no-op
+    const beforeNoop = state.gradient.value;
+    state.reorderStop('stop-1', 'next');
+    expect(state.gradient.value).toBe(beforeNoop);
+
+    // Remove selected middle stop selects next stop
+    state.selectStop(dupStop.id);
+    state.removeColorStop(dupStop.id);
+    expect(state.selectedStopId.value).toBe(addedStop.id);
+
+    // Remove remaining middle stop selects stop-2, leaving 2 stops
+    state.removeColorStop(addedStop.id);
+    expect(state.colorStops.value).toHaveLength(2);
+    expect(state.selectedStopId.value).toBe('stop-2');
+    expect(state.canRemoveStop.value).toBe(false);
+  });
+
+  it('tracks repeating period info and generates horizontal repeating track CSS without mutating stop positions', () => {
+    const state = useGradientState();
+    state.setStopPositionAndOrder('stop-2', 35, { commit: true });
+    state.setRepeating(true);
+
+    expect(state.repeatingPeriod.value).toEqual({
+      startPercent: 0,
+      endPercent: 35,
+      spanPercent: 35,
+      isDegenerate: false,
+    });
+    expect(state.horizontalTrackCss.value).toBe(
+      'repeating-linear-gradient(90deg, rgb(56 189 248) 0%, rgb(139 92 246) 35%)',
+    );
+    expect(state.serializedCss.value).toBe(
+      'repeating-linear-gradient(135deg, rgb(56 189 248) 0%, rgb(139 92 246) 35%)',
+    );
+
+    // Degenerate repeating interval surfaces validation warning while still serializing CSS
+    state.setStopPositionAndOrder('stop-2', 0, { commit: true });
+    expect(state.repeatingPeriod.value?.isDegenerate).toBe(true);
+    expect(
+      state.validation.value.warnings.some((w) => w.code === 'DEGENERATE_REPEATING_INTERVAL'),
+    ).toBe(true);
+    expect(state.serializedCss.value).not.toBeNull();
+  });
+
+  it('flushes and isolates transactions when distinct gestureIds share the same operationKey', () => {
+    const commits: GradientCommitEvent[] = [];
+    const state = useGradientState({ onCommit: (e) => commits.push(e) });
+
+    const tx1 = state.setAngleDegrees(90, {
+      commit: false,
+      operationKey: 'set-angle',
+      gestureId: 1,
+    });
+    if (!tx1.ok || tx1.transactionId === undefined) {
+      throw new Error('Expected tx1 id');
+    }
+
+    const tx2 = state.setAngleDegrees(200, {
+      commit: false,
+      operationKey: 'set-angle',
+      gestureId: 2,
+    });
+    if (!tx2.ok || tx2.transactionId === undefined) {
+      throw new Error('Expected tx2 id');
+    }
+
+    expect(tx2.transactionId).not.toBe(tx1.transactionId);
+    expect(commits).toHaveLength(1);
+    expect(state.angleDegrees.value).toBe(200);
+
+    // Stale cancel referencing gesture 1 must be ignored
+    expect(
+      state.cancelPending({
+        operationKey: 'set-angle',
+        transactionId: tx1.transactionId,
+        gestureId: 1,
+      }),
+    ).toBe(false);
+    expect(state.angleDegrees.value).toBe(200);
+
+    // Canceling gesture 2 reverts to gesture 1's committed 90deg, not initial 135deg
+    expect(
+      state.cancelPending({
+        operationKey: 'set-angle',
+        transactionId: tx2.transactionId,
+        gestureId: 2,
+      }),
+    ).toBe(true);
+    expect(state.angleDegrees.value).toBe(90);
+    expect(commits).toHaveLength(1);
   });
 });

@@ -1,729 +1,724 @@
 <script setup lang="ts">
-import {
-  getCorePackageInfo,
-  isGradientKind,
-  srgb,
-  type Color,
-  type ColorStop,
-} from '@gradator/core';
-import { getCssPackageInfo } from '@gradator/css';
+import type { Color } from '@gradator/core';
 import { ConfigProvider } from 'reka-ui';
-import { computed, ref } from 'vue';
-import UiColorArea2d from './components/ui/UiColorArea2d.vue';
-import UiColorPicker, { type ColorPickerEventMeta } from './components/ui/UiColorPicker.vue';
-import UiDialog from './components/ui/UiDialog.vue';
-import UiNumberField from './components/ui/UiNumberField.vue';
-import UiSelect, { type UiSelectOption } from './components/ui/UiSelect.vue';
-import UiSlider from './components/ui/UiSlider.vue';
-import UiSwitch from './components/ui/UiSwitch.vue';
-import {
-  useGradientState,
-  type GradientStateOperationResult,
-} from './composables/useGradientState.ts';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import CssOutputPanel, { type CssOutputMode } from './components/editor/CssOutputPanel.vue';
+import EditorHeader from './components/editor/EditorHeader.vue';
+import EditorToolbar from './components/editor/EditorToolbar.vue';
+import GradientCanvas from './components/editor/GradientCanvas.vue';
+import GradientInspector from './components/editor/GradientInspector.vue';
+import LinearCanvasGuide from './components/editor/LinearCanvasGuide.vue';
+import StopList from './components/editor/StopList.vue';
+import StopTrack from './components/editor/StopTrack.vue';
+import UiColorEditorPanel, {
+  type ColorPickerEventMeta,
+} from './components/ui/UiColorEditorPanel.vue';
+import { useGestureTransactions } from './composables/useGestureTransactions.ts';
+import { useGradientState } from './composables/useGradientState.ts';
+import { formatColorCss } from './lib/color-adapter.ts';
+import { resolveLinearAngleDegrees, type CanvasAspectRatio } from './lib/linear-geometry.ts';
+import { getStopPercent } from './lib/stop-helpers.ts';
 
-const coreInfo = getCorePackageInfo();
-const cssInfo = getCssPackageInfo();
+type MobileTab = 'gradient' | 'stops' | 'color' | 'css';
+
+const MOBILE_TABS: readonly { readonly id: MobileTab; readonly label: string }[] = [
+  { id: 'gradient', label: 'Gradient' },
+  { id: 'stops', label: 'Stops' },
+  { id: 'color', label: '色' },
+  { id: 'css', label: 'CSS' },
+];
 
 const {
   gradient,
-  commitCount,
+  selectedStopId,
   lastOperationError,
-  validation,
+  serialization,
   declaration,
   serializedCss,
-  functionName,
+  horizontalTrackCss,
   colorStops,
+  canRemoveStop,
+  repeatingPeriod,
+  selectedStop,
   angleDegrees,
   commitPending,
   cancelPending,
-  setKind,
   setRepeating,
   setAngleDegrees,
   setStopColor,
-  setStopPosition,
+  setStopPositionAndOrder,
+  addColorStopAt,
+  addColorStopNearSelected,
+  duplicateColorStop,
+  removeColorStop,
+  reorderStop,
+  selectStop,
 } = useGradientState();
 
-const isInspectorOpen = ref(false);
-const MAX_TRACKED_GESTURES = 64;
-const gestureTransactionIds = new Map<number, number>();
+const gestureTracker = useGestureTransactions({
+  commitPending,
+  cancelPending,
+});
 
-const kindOptions: readonly UiSelectOption[] = coreInfo.supportedKinds.map((kind) => ({
-  value: kind,
-  label: `${kind}-gradient`,
-}));
+// UI-only workspace state (strictly separated from the Gradient domain model)
+const aspectRatio = ref<CanvasAspectRatio>('1:1');
+const showGuide = ref(true);
+const cssOutputMode = ref<CssOutputMode>('declaration');
+const mobileTab = ref<MobileTab>('gradient');
+const isMobileViewport = ref(false);
 
-const isAngleSupported = computed(() => angleDegrees.value !== null);
-const activeAngleValue = computed(() => angleDegrees.value ?? 0);
+const copyStatus = ref<'idle' | 'copied' | 'fallback'>('idle');
+const copyMessage = ref('');
+let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
 
-const previewBoxStyle = computed(() => ({
-  backgroundImage: serializedCss.value ?? 'none',
-}));
+const colorEditorRef = ref<InstanceType<typeof UiColorEditorPanel> | null>(null);
+const cssOutputRef = ref<InstanceType<typeof CssOutputPanel> | null>(null);
 
-const declarationText = computed(() =>
-  declaration.value.ok
-    ? declaration.value.css
-    : declaration.value.errors.map((error) => `${error.code}: ${error.message}`).join('\n'),
+let mobileMediaQuery: MediaQueryList | null = null;
+
+function handleMobileMediaChange(event: MediaQueryListEvent): void {
+  isMobileViewport.value = event.matches;
+}
+
+onMounted(() => {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    mobileMediaQuery = window.matchMedia('(max-width: 639px)');
+    isMobileViewport.value = mobileMediaQuery.matches;
+    mobileMediaQuery.addEventListener('change', handleMobileMediaChange);
+  }
+});
+
+onBeforeUnmount(() => {
+  mobileMediaQuery?.removeEventListener('change', handleMobileMediaChange);
+  if (copyResetTimer !== null) {
+    clearTimeout(copyResetTimer);
+    copyResetTimer = null;
+  }
+});
+
+watch(showGuide, (visible) => {
+  if (!visible) {
+    gestureTracker.runDiscrete(() => commitPending(undefined, 'hide-guide'));
+  }
+});
+
+const effectiveLinearAngle = computed(() => {
+  if (angleDegrees.value !== null) {
+    return angleDegrees.value;
+  }
+  const current = gradient.value;
+  if (current.kind === 'linear') {
+    return resolveLinearAngleDegrees(current.direction, 1, 1);
+  }
+  return 180;
+});
+
+const activeSerializationResult = computed(() =>
+  cssOutputMode.value === 'declaration' ? declaration.value : serialization.value,
 );
 
-function getStopLabel(stop: ColorStop, index: number): string {
-  if (index === 0) {
-    return 'Start Stop';
-  }
-  if (index === colorStops.value.length - 1) {
-    return 'End Stop';
-  }
-  return `Stop ${stop.id}`;
-}
+const activeCssOutput = computed(() =>
+  activeSerializationResult.value.ok ? activeSerializationResult.value.css : null,
+);
 
-function getStopPositionPercent(stop: ColorStop): number {
-  if (stop.position?.unit === '%') {
-    return stop.position.value;
+const activeCssErrors = computed(() =>
+  activeSerializationResult.value.ok ? [] : activeSerializationResult.value.errors,
+);
+
+const activeCssWarnings = computed(() => activeSerializationResult.value.warnings);
+
+const canCopyCss = computed(
+  () => activeCssOutput.value !== null && activeCssErrors.value.length === 0,
+);
+
+const selectedStopIndex = computed(() =>
+  selectedStop.value
+    ? colorStops.value.findIndex((stop) => stop.id === selectedStop.value?.id)
+    : -1,
+);
+
+const selectedStopLabel = computed(() =>
+  selectedStopIndex.value >= 0 ? `ストップ ${selectedStopIndex.value + 1}` : '選択中のストップ',
+);
+
+const selectedStopPositionText = computed(() => {
+  const stop = selectedStop.value;
+  if (!stop) {
+    return '';
   }
-  return 0;
-}
+  const pct = getStopPercent(stop);
+  if (pct !== null) {
+    return `${Number(pct.toFixed(2))}%`;
+  }
+  return stop.position ? `${stop.position.value}${stop.position.unit}` : 'auto';
+});
 
 function getStopColorOperationKey(stopId: string, meta: ColorPickerEventMeta): string {
   const targetStopId = meta.sessionKey ?? stopId;
   return `stop-color:${targetStopId}:${meta.source}`;
 }
 
-function recordGestureTransaction(gestureId: number, result: GradientStateOperationResult): void {
-  if (!result.ok || result.transactionId === undefined || gestureTransactionIds.has(gestureId)) {
+function handleAngleLiveUpdate(degrees: number, gestureId: number): void {
+  gestureTracker.runLive(gestureId, 'set-angle', (opts) => setAngleDegrees(degrees, opts));
+}
+
+function handleAngleLiveCommit(_degrees: number, gestureId: number): void {
+  gestureTracker.commit('set-angle', gestureId);
+}
+
+function handleAngleLiveCancel(gestureId: number): void {
+  gestureTracker.cancel('set-angle', gestureId);
+}
+
+function handleAngleDiscreteUpdate(degrees: number): void {
+  gestureTracker.runDiscrete(() => setAngleDegrees(degrees, { commit: true }));
+}
+
+function handleRepeatingChange(repeating: boolean): void {
+  gestureTracker.runDiscrete(() => setRepeating(repeating));
+}
+
+function handleSelectStop(stopId: string): void {
+  if (selectedStopId.value !== stopId) {
+    colorEditorRef.value?.flushPending();
+  }
+  selectStop(stopId);
+}
+
+function handleEditStopColor(stopId: string): void {
+  handleSelectStop(stopId);
+  if (isMobileViewport.value) {
+    selectMobileTab('color');
+  }
+}
+
+function handleStopPositionLiveUpdate(stopId: string, percent: number, gestureId: number): void {
+  gestureTracker.runLive(gestureId, `stop-position:${stopId}`, (opts) =>
+    setStopPositionAndOrder(stopId, percent, opts),
+  );
+}
+
+function handleStopPositionLiveCommit(stopId: string, _percent: number, gestureId: number): void {
+  gestureTracker.commit(`stop-position:${stopId}`, gestureId);
+}
+
+function handleStopPositionLiveCancel(stopId: string, gestureId: number): void {
+  gestureTracker.cancel(`stop-position:${stopId}`, gestureId);
+}
+
+function handleStopPositionDiscreteUpdate(stopId: string, percent: number): void {
+  gestureTracker.runDiscrete(() => setStopPositionAndOrder(stopId, percent, { commit: true }));
+}
+
+function handleAddStopAt(percent: number): void {
+  colorEditorRef.value?.flushPending();
+  gestureTracker.runDiscrete(() => addColorStopAt(percent));
+}
+
+function handleAddStopNearSelected(): void {
+  colorEditorRef.value?.flushPending();
+  gestureTracker.runDiscrete(() => addColorStopNearSelected());
+}
+
+function handleDuplicateStop(stopId: string): void {
+  colorEditorRef.value?.flushPending();
+  gestureTracker.runDiscrete(() => duplicateColorStop(stopId));
+}
+
+function handleRemoveStop(stopId: string): void {
+  colorEditorRef.value?.flushPending();
+  gestureTracker.runDiscrete(() => removeColorStop(stopId));
+}
+
+function handleReorderStop(stopId: string, direction: 'prev' | 'next'): void {
+  gestureTracker.runDiscrete(() => reorderStop(stopId, direction));
+}
+
+function handleSelectedColorUpdate(nextColor: Color, meta: ColorPickerEventMeta): void {
+  const targetStopId = meta.sessionKey ?? selectedStop.value?.id;
+  if (!targetStopId) {
     return;
   }
-  gestureTransactionIds.set(gestureId, result.transactionId);
-  if (gestureTransactionIds.size > MAX_TRACKED_GESTURES) {
-    const oldest = gestureTransactionIds.keys().next().value;
-    if (oldest !== undefined) {
-      gestureTransactionIds.delete(oldest);
+  const operationKey = getStopColorOperationKey(targetStopId, meta);
+  gestureTracker.runLive(meta.gestureId, operationKey, (opts) =>
+    setStopColor(targetStopId, nextColor, opts),
+  );
+}
+
+function handleSelectedColorCommit(_nextColor: Color, meta: ColorPickerEventMeta): void {
+  const targetStopId = meta.sessionKey ?? selectedStop.value?.id;
+  if (!targetStopId) {
+    return;
+  }
+  gestureTracker.commit(getStopColorOperationKey(targetStopId, meta), meta.gestureId);
+}
+
+function handleSelectedColorCancel(meta: ColorPickerEventMeta): void {
+  const targetStopId = meta.sessionKey ?? selectedStop.value?.id;
+  if (!targetStopId) {
+    return;
+  }
+  gestureTracker.cancel(getStopColorOperationKey(targetStopId, meta), meta.gestureId);
+}
+
+function selectMobileTab(nextTab: MobileTab): void {
+  if (mobileTab.value === 'color' && nextTab !== 'color') {
+    colorEditorRef.value?.flushPending();
+  }
+  mobileTab.value = nextTab;
+}
+
+function handleMobileTabKeyDown(event: KeyboardEvent): void {
+  const currentIndex = MOBILE_TABS.findIndex((tab) => tab.id === mobileTab.value);
+  if (currentIndex === -1) {
+    return;
+  }
+  let nextIndex: number | null = null;
+  if (event.key === 'ArrowRight') {
+    nextIndex = (currentIndex + 1) % MOBILE_TABS.length;
+  } else if (event.key === 'ArrowLeft') {
+    nextIndex = (currentIndex - 1 + MOBILE_TABS.length) % MOBILE_TABS.length;
+  } else if (event.key === 'Home') {
+    nextIndex = 0;
+  } else if (event.key === 'End') {
+    nextIndex = MOBILE_TABS.length - 1;
+  }
+  if (nextIndex === null) {
+    return;
+  }
+  event.preventDefault();
+  selectMobileTab(MOBILE_TABS[nextIndex].id);
+}
+
+function clearCopyFeedbackSoon(delayMs: number): void {
+  if (copyResetTimer !== null) {
+    clearTimeout(copyResetTimer);
+  }
+  copyResetTimer = setTimeout(() => {
+    copyStatus.value = 'idle';
+    copyMessage.value = '';
+    copyResetTimer = null;
+  }, delayMs);
+}
+
+async function handleCopyCss(): Promise<void> {
+  const text = activeCssOutput.value;
+  if (text === null || activeCssErrors.value.length > 0) {
+    return;
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      copyStatus.value = 'copied';
+      copyMessage.value = 'CSS をクリップボードにコピーしました。';
+      clearCopyFeedbackSoon(2500);
+      return;
     }
+    throw new Error('Clipboard API unavailable');
+  } catch {
+    if (isMobileViewport.value) {
+      selectMobileTab('css');
+    }
+    await nextTick();
+    cssOutputRef.value?.selectOutputText();
+    copyStatus.value = 'fallback';
+    copyMessage.value =
+      'クリップボードへ自動コピーできませんでした。選択済みの CSS を手動でコピーしてください。';
+    clearCopyFeedbackSoon(5000);
   }
-}
-
-function commitOperation(operationKey: string, gestureId: number): void {
-  const transactionId = gestureTransactionIds.get(gestureId);
-  if (transactionId === undefined) {
-    return;
-  }
-  commitPending({ operationKey, transactionId });
-}
-
-function cancelOperation(operationKey: string, gestureId: number): void {
-  const transactionId = gestureTransactionIds.get(gestureId);
-  if (transactionId === undefined) {
-    return;
-  }
-  cancelPending({ operationKey, transactionId });
-}
-
-function handleKindChange(nextKind: string): void {
-  if (isGradientKind(nextKind)) {
-    setKind(nextKind);
-  }
-}
-
-function handleAngleSliderUpdate(nextDegrees: number, gestureId: number): void {
-  const transactionId = gestureTransactionIds.get(gestureId);
-  const result = setAngleDegrees(nextDegrees, {
-    commit: false,
-    operationKey: 'set-angle',
-    transactionId,
-  });
-  recordGestureTransaction(gestureId, result);
-}
-
-function handleAngleSliderCommit(_value: number, gestureId: number): void {
-  commitOperation('set-angle', gestureId);
-}
-
-function handleAngleSliderCancel(gestureId: number): void {
-  cancelOperation('set-angle', gestureId);
-}
-
-function handleAngleNumberUpdate(nextDegrees: number): void {
-  setAngleDegrees(nextDegrees, { commit: true });
-}
-
-function handleStopColorUpdate(stopId: string, nextColor: Color, meta: ColorPickerEventMeta): void {
-  const targetStopId = meta.sessionKey ?? stopId;
-  const operationKey = getStopColorOperationKey(stopId, meta);
-  const transactionId = gestureTransactionIds.get(meta.gestureId);
-  const result = setStopColor(targetStopId, nextColor, {
-    commit: false,
-    operationKey,
-    transactionId,
-  });
-  recordGestureTransaction(meta.gestureId, result);
-}
-
-function handleStopColorCommit(
-  stopId: string,
-  _nextColor: Color,
-  meta: ColorPickerEventMeta,
-): void {
-  commitOperation(getStopColorOperationKey(stopId, meta), meta.gestureId);
-}
-
-function handleStopColorCancel(stopId: string, meta: ColorPickerEventMeta): void {
-  cancelOperation(getStopColorOperationKey(stopId, meta), meta.gestureId);
-}
-
-function handleStopPositionUpdate(stopId: string, nextPercent: number, gestureId: number): void {
-  const operationKey = `stop-position:${stopId}`;
-  const transactionId = gestureTransactionIds.get(gestureId);
-  const result = setStopPosition(stopId, nextPercent, {
-    commit: false,
-    operationKey,
-    transactionId,
-  });
-  recordGestureTransaction(gestureId, result);
-}
-
-function handleStopPositionCommit(stopId: string, _value: number, gestureId: number): void {
-  commitOperation(`stop-position:${stopId}`, gestureId);
-}
-
-function handleStopPositionCancel(stopId: string, gestureId: number): void {
-  cancelOperation(`stop-position:${stopId}`, gestureId);
 }
 </script>
 
 <template>
   <ConfigProvider dir="ltr">
-    <main class="app-shell">
-      <header class="app-header">
-        <div>
-          <h1 class="app-title">Gradator 2</h1>
-          <p class="app-subtitle">Reka UI Foundation PoC</p>
+    <div class="editor-shell">
+      <EditorHeader />
+      <EditorToolbar
+        :active-kind="gradient.kind"
+        :can-copy="canCopyCss"
+        :copy-status="copyStatus"
+        @copy="handleCopyCss"
+      />
+
+      <main class="workspace-grid">
+        <div class="workspace-canvas">
+          <GradientCanvas
+            v-model:aspect-ratio="aspectRatio"
+            v-model:show-guide="showGuide"
+            :serialized-css="serializedCss"
+          >
+            <template #guide="{ stageWidth, stageHeight, previewRect, angleHandleOffset }">
+              <LinearCanvasGuide
+                v-if="gradient.kind === 'linear'"
+                :stage-width="stageWidth"
+                :stage-height="stageHeight"
+                :preview-rect="previewRect"
+                :angle-handle-offset="angleHandleOffset"
+                :direction="gradient.direction"
+                :repeating="gradient.repeating"
+                :repeating-period="repeatingPeriod"
+                :color-stops="colorStops"
+                :selected-stop-id="selectedStop?.id ?? null"
+                :can-remove-stop="canRemoveStop"
+                @update:angle="handleAngleLiveUpdate"
+                @commit:angle="handleAngleLiveCommit"
+                @cancel:angle="handleAngleLiveCancel"
+                @select:stop="handleSelectStop"
+                @update:stop-position="handleStopPositionLiveUpdate"
+                @commit:stop-position="handleStopPositionLiveCommit"
+                @cancel:stop-position="handleStopPositionLiveCancel"
+                @add:stop-at="handleAddStopAt"
+                @remove:stop="handleRemoveStop"
+              />
+            </template>
+          </GradientCanvas>
         </div>
 
-        <UiDialog
-          v-model:open="isInspectorOpen"
-          title="CSS 出力・モデル診断"
-          description="@gradator/core のバリデーション結果と @gradator/css のシリアライズ出力を確認します。"
+        <div class="workspace-track">
+          <StopTrack
+            :color-stops="colorStops"
+            :selected-stop-id="selectedStop?.id ?? null"
+            :horizontal-track-css="horizontalTrackCss"
+            :repeating="gradient.repeating"
+            :repeating-period="repeatingPeriod"
+            :can-remove-stop="canRemoveStop"
+            @select:stop="handleSelectStop"
+            @update:stop-position="handleStopPositionLiveUpdate"
+            @commit:stop-position="handleStopPositionLiveCommit"
+            @cancel:stop-position="handleStopPositionLiveCancel"
+            @add:stop-at="handleAddStopAt"
+            @add:stop-near-selected="handleAddStopNearSelected"
+            @remove:stop="handleRemoveStop"
+          />
+        </div>
+
+        <!-- Mobile 4-tab bar (<640px) -->
+        <div
+          v-if="isMobileViewport"
+          class="mobile-tabs"
+          role="tablist"
+          aria-label="編集パネル切替"
+          data-testid="mobile-tabs"
+          @keydown="handleMobileTabKeyDown"
         >
-          <template #trigger>
-            <button type="button" class="ui-button ui-button--accent">CSS・診断を表示</button>
-          </template>
-
-          <div class="inspector-section">
-            <h2 class="inspector-heading">CSS Declaration</h2>
-            <pre class="inspector-code" data-testid="dialog-declaration">{{ declarationText }}</pre>
-          </div>
-
-          <div class="inspector-metrics">
-            <div class="inspector-metric">
-              <span class="inspector-metric__label">Validation</span>
-              <span
-                class="inspector-metric__value"
-                :data-valid="validation.valid"
-                data-testid="dialog-validation-status"
-              >
-                {{ validation.valid ? 'Valid' : 'Invalid' }}
-              </span>
-            </div>
-            <div class="inspector-metric">
-              <span class="inspector-metric__label">Errors / Warnings</span>
-              <span class="inspector-metric__value" data-testid="dialog-issue-counts">
-                {{ validation.errors.length }} / {{ validation.warnings.length }}
-              </span>
-            </div>
-            <div class="inspector-metric">
-              <span class="inspector-metric__label">Committed Edits</span>
-              <span class="inspector-metric__value" data-testid="dialog-commit-count">
-                {{ commitCount }}
-              </span>
-            </div>
-          </div>
-
-          <div v-if="validation.issues.length > 0" class="inspector-section">
-            <h2 class="inspector-heading">Validation Issues</h2>
-            <ul class="inspector-issues">
-              <li v-for="(issue, index) in validation.issues" :key="`${issue.code}-${index}`">
-                [{{ issue.severity }}] {{ issue.code }} ({{ issue.path }}): {{ issue.message }}
-              </li>
-            </ul>
-          </div>
-        </UiDialog>
-      </header>
-
-      <section class="preview-card" aria-label="Gradient プレビュー">
-        <div class="preview-stage checkerboard-bg">
-          <div
-            class="preview-stage__fill"
-            :style="previewBoxStyle"
-            data-testid="gradient-preview"
-          />
+          <button
+            v-for="tab in MOBILE_TABS"
+            :id="`mobile-tab-${tab.id}`"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            class="mobile-tabs__btn"
+            :aria-selected="mobileTab === tab.id"
+            :aria-controls="`mobile-panel-${tab.id}`"
+            :tabindex="mobileTab === tab.id ? 0 : -1"
+            :data-testid="`mobile-tab-${tab.id}`"
+            @click="selectMobileTab(tab.id)"
+          >
+            {{ tab.label }}
+          </button>
         </div>
 
-        <div class="preview-meta">
-          <span class="preview-badge" data-testid="gradient-fn">{{ functionName }}()</span>
-          <span class="preview-commits" data-testid="commit-count">
-            Commits: {{ commitCount }}
-          </span>
-        </div>
-
-        <code class="code-preview" data-testid="gradient-css">
-          {{ serializedCss ?? 'Invalid gradient' }}
-        </code>
-
-        <p v-if="lastOperationError" class="operation-error" role="alert">
-          {{ lastOperationError.code }}: {{ lastOperationError.message }}
-        </p>
-      </section>
-
-      <section class="controls-grid" aria-label="UI基盤コントロール">
-        <div class="control-card">
-          <h2 class="section-title">Gradient 設定</h2>
-
-          <div class="field-row">
-            <label for="gradient-kind-select" class="field-label">種別</label>
-            <UiSelect
-              id="gradient-kind-select"
-              :model-value="gradient.kind"
-              :options="kindOptions"
-              aria-label="Gradient 種別"
-              @update:model-value="handleKindChange"
-            />
-          </div>
-
-          <div class="field-row">
-            <UiSwitch
-              id="gradient-repeating-switch"
-              :model-value="gradient.repeating"
-              label="Repeating を有効にする"
-              @update:model-value="setRepeating"
-            />
-          </div>
-
-          <div class="field-row">
-            <div class="field-label-row">
-              <label for="gradient-angle-input" class="field-label">角度</label>
-              <span class="field-hint">
-                {{ isAngleSupported ? `${Math.round(activeAngleValue)}deg` : 'radial では未使用' }}
-              </span>
-            </div>
-            <div class="angle-control">
-              <UiSlider
-                :model-value="Math.round(activeAngleValue)"
-                :min="0"
-                :max="359"
-                :step="1"
-                :disabled="!isAngleSupported"
-                aria-label="グラデーション角度スライダー"
-                :aria-valuetext="`${Math.round(activeAngleValue)}度`"
-                @update:model-value="handleAngleSliderUpdate"
-                @commit="handleAngleSliderCommit"
-                @cancel="handleAngleSliderCancel"
-              />
-              <UiNumberField
-                id="gradient-angle-input"
-                :model-value="activeAngleValue"
-                :min="0"
-                :max="359"
-                :step="1"
-                suffix="deg"
-                :disabled="!isAngleSupported"
-                aria-label="グラデーション角度"
-                @update:model-value="handleAngleNumberUpdate"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div class="control-card">
-          <h2 class="section-title">Color Stops (固定2点 PoC)</h2>
-
-          <div class="stops-list">
+        <aside
+          v-show="!isMobileViewport || mobileTab !== 'css'"
+          class="workspace-inspector"
+          aria-label="インスペクター"
+        >
+          <div class="inspector-col-primary">
             <div
-              v-for="(stop, index) in colorStops"
-              :key="stop.id"
-              class="stop-row"
-              :data-testid="`stop-row-${stop.id}`"
+              v-show="!isMobileViewport || mobileTab === 'gradient'"
+              id="mobile-panel-gradient"
+              :role="isMobileViewport ? 'tabpanel' : undefined"
+              :aria-labelledby="isMobileViewport ? 'mobile-tab-gradient' : undefined"
+              class="inspector-card"
             >
-              <div class="stop-row__top">
-                <span class="stop-row__name">{{ getStopLabel(stop, index) }}</span>
-                <span class="stop-row__pos">{{ Math.round(getStopPositionPercent(stop)) }}%</span>
-              </div>
+              <GradientInspector
+                :kind="gradient.kind"
+                :angle-degrees="effectiveLinearAngle"
+                :repeating="gradient.repeating"
+                @update:angle-live="handleAngleLiveUpdate"
+                @commit:angle-live="handleAngleLiveCommit"
+                @cancel:angle-live="handleAngleLiveCancel"
+                @update:angle-discrete="handleAngleDiscreteUpdate"
+                @update:repeating="handleRepeatingChange"
+              />
+            </div>
 
-              <div class="stop-row__controls">
-                <UiColorPicker
-                  :model-value="stop.color"
-                  :label="getStopLabel(stop, index)"
-                  :session-key="stop.id"
-                  @update:model-value="
-                    (nextColor, meta) => handleStopColorUpdate(stop.id, nextColor, meta)
-                  "
-                  @commit="(nextColor, meta) => handleStopColorCommit(stop.id, nextColor, meta)"
-                  @cancel="(meta) => handleStopColorCancel(stop.id, meta)"
-                />
-
-                <div class="stop-row__slider">
-                  <UiSlider
-                    :model-value="getStopPositionPercent(stop)"
-                    :min="0"
-                    :max="100"
-                    :step="1"
-                    :aria-label="`${getStopLabel(stop, index)} の位置`"
-                    :aria-valuetext="`${Math.round(getStopPositionPercent(stop))}%`"
-                    @update:model-value="
-                      (nextPercent, gestureId) =>
-                        handleStopPositionUpdate(stop.id, nextPercent, gestureId)
-                    "
-                    @commit="
-                      (value, gestureId) => handleStopPositionCommit(stop.id, value, gestureId)
-                    "
-                    @cancel="(gestureId) => handleStopPositionCancel(stop.id, gestureId)"
-                  />
-                </div>
-              </div>
+            <div
+              v-show="!isMobileViewport || mobileTab === 'stops'"
+              id="mobile-panel-stops"
+              :role="isMobileViewport ? 'tabpanel' : undefined"
+              :aria-labelledby="isMobileViewport ? 'mobile-tab-stops' : undefined"
+              class="inspector-card"
+            >
+              <StopList
+                :all-stops="gradient.stops"
+                :color-stops="colorStops"
+                :selected-stop-id="selectedStop?.id ?? null"
+                :can-remove-stop="canRemoveStop"
+                @select:stop="handleSelectStop"
+                @edit:stop-color="handleEditStopColor"
+                @update:stop-position="handleStopPositionDiscreteUpdate"
+                @add:stop="handleAddStopNearSelected"
+                @duplicate:stop="handleDuplicateStop"
+                @remove:stop="handleRemoveStop"
+                @reorder:stop="handleReorderStop"
+              />
             </div>
           </div>
-        </div>
-      </section>
 
-      <details class="disabled-check" data-testid="disabled-check-section">
-        <summary class="disabled-check__summary">
-          Disabled 状態の検証（2D カラーエリア / Picker）
-        </summary>
-        <div class="disabled-check__content">
-          <UiColorArea2d
-            :hue="200"
-            :saturation="70"
-            :value="80"
-            disabled
-            aria-label="無効な2Dカラーエリア"
+          <div
+            v-show="!isMobileViewport || mobileTab === 'color'"
+            id="mobile-panel-color"
+            :role="isMobileViewport ? 'tabpanel' : undefined"
+            :aria-labelledby="isMobileViewport ? 'mobile-tab-color' : undefined"
+            class="inspector-card inspector-col-color"
+            data-testid="selected-color-panel"
+          >
+            <div v-if="selectedStop" class="selected-color__header">
+              <h2 class="selected-color__title">選択中の色</h2>
+              <div class="selected-color__badge">
+                <span class="selected-color__swatch checkerboard-bg" aria-hidden="true">
+                  <span
+                    class="selected-color__swatch-fill"
+                    :style="{ backgroundColor: formatColorCss(selectedStop.color) }"
+                  />
+                </span>
+                <span class="selected-color__meta" data-testid="selected-stop-meta">
+                  {{ selectedStopLabel }} ({{ selectedStopPositionText }})
+                </span>
+              </div>
+            </div>
+
+            <UiColorEditorPanel
+              v-if="selectedStop"
+              ref="colorEditorRef"
+              :model-value="selectedStop.color"
+              :label="selectedStopLabel"
+              :session-key="selectedStop.id"
+              @update:model-value="handleSelectedColorUpdate"
+              @commit="handleSelectedColorCommit"
+              @cancel="handleSelectedColorCancel"
+            />
+          </div>
+        </aside>
+
+        <div
+          v-show="!isMobileViewport || mobileTab === 'css'"
+          id="mobile-panel-css"
+          :role="isMobileViewport ? 'tabpanel' : undefined"
+          :aria-labelledby="isMobileViewport ? 'mobile-tab-css' : undefined"
+          class="workspace-css"
+        >
+          <CssOutputPanel
+            ref="cssOutputRef"
+            v-model:mode="cssOutputMode"
+            :output-text="activeCssOutput"
+            :errors="activeCssErrors"
+            :warnings="activeCssWarnings"
+            :copy-status="copyStatus"
+            :copy-message="copyMessage"
+            @copy="handleCopyCss"
           />
-          <UiColorPicker :model-value="srgb(56, 189, 248, 1)" label="無効なColorPicker" disabled />
+          <p v-if="lastOperationError" class="operation-error" role="alert">
+            {{ lastOperationError.code }}: {{ lastOperationError.message }}
+          </p>
         </div>
-      </details>
-
-      <footer class="app-footer">
-        <p class="package-versions" data-testid="package-versions">
-          {{ coreInfo.name }}@{{ coreInfo.version }} / {{ cssInfo.name }}@{{ cssInfo.version }}
-        </p>
-      </footer>
-    </main>
+      </main>
+    </div>
   </ConfigProvider>
 </template>
 
 <style scoped>
-.app-shell {
-  max-width: 60rem;
-  margin: 0 auto;
-  padding: var(--space-xl) var(--space-lg) var(--space-2xl);
+.editor-shell {
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  gap: var(--space-xl);
+  background-color: var(--color-bg);
 }
 
-.app-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+.workspace-grid {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--inspector-width);
+  grid-template-rows: auto auto 1fr;
+  grid-template-areas:
+    'canvas inspector'
+    'track inspector'
+    'css inspector';
   gap: var(--space-md);
-}
-
-.app-title {
-  margin: 0;
-  font-size: var(--text-2xl);
-  line-height: 1.2;
-}
-
-.app-subtitle {
-  margin: var(--space-2xs) 0 0;
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-}
-
-.preview-card,
-.control-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  padding: var(--space-lg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background-color: var(--color-surface);
-  box-shadow: var(--shadow-sm);
-}
-
-.preview-stage {
-  position: relative;
+  padding: var(--space-md) var(--space-lg) var(--space-lg);
+  align-items: start;
   width: 100%;
-  height: 10rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-strong);
-  overflow: hidden;
+  max-width: 1600px;
+  margin: 0 auto;
 }
 
-.preview-stage__fill {
-  position: absolute;
-  inset: 0;
+.workspace-canvas {
+  grid-area: canvas;
+  min-width: 0;
 }
 
-.preview-meta {
+.workspace-track {
+  grid-area: track;
+  min-width: 0;
+}
+
+.workspace-css {
+  grid-area: css;
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.workspace-inspector {
+  grid-area: inspector;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.inspector-col-primary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.inspector-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.selected-color__header {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
 }
 
-.preview-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--space-2xs) var(--space-sm);
-  border-radius: var(--radius-full);
-  background-color: var(--color-accent-subtle);
-  color: var(--color-accent);
-  font-family: var(--font-mono);
+.selected-color__title {
+  margin: 0;
   font-size: var(--text-xs);
-  font-weight: 600;
-}
-
-.preview-commits {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
   color: var(--color-text-muted);
 }
 
-.code-preview {
+.selected-color__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.selected-color__swatch {
+  position: relative;
   display: block;
-  padding: var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background-color: var(--color-bg);
+  width: 1rem;
+  height: 1rem;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--color-border-strong);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.selected-color__swatch-fill {
+  position: absolute;
+  inset: 0;
+}
+
+.selected-color__meta {
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  overflow-x: auto;
-  word-break: break-all;
+  font-size: var(--text-xs);
+  color: var(--color-text-subtle);
+  white-space: nowrap;
 }
 
 .operation-error {
   margin: 0;
   padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background-color: var(--color-danger-subtle);
   color: var(--color-danger);
-  font-size: var(--text-sm);
-}
-
-.controls-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-lg);
-}
-
-.section-title {
-  margin: 0;
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-
-.field-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.field-label-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-}
-
-.field-label {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--color-text-subtle);
-}
-
-.field-hint {
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--color-text-muted);
 }
 
-.angle-control {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 9.5rem;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.stops-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-.stop-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  padding: var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background-color: var(--color-surface-subtle);
-}
-
-.stop-row__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-}
-
-.stop-row__name {
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.stop-row__pos {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.stop-row__controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.stop-row__slider {
-  flex: 1 1 8rem;
-  min-width: 0;
-}
-
-.inspector-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.inspector-heading {
-  margin: 0;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--color-text-muted);
-}
-
-.inspector-code {
-  margin: 0;
-  padding: var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background-color: var(--color-bg);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.inspector-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-sm);
-}
-
-.inspector-metric {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  padding: var(--space-sm);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background-color: var(--color-surface-subtle);
-}
-
-.inspector-metric__label {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-.inspector-metric__value {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.inspector-metric__value[data-valid='true'] {
-  color: var(--color-success);
-}
-
-.inspector-metric__value[data-valid='false'] {
-  color: var(--color-danger);
-}
-
-.inspector-issues {
-  margin: 0;
-  padding-left: var(--space-lg);
-  font-size: var(--text-xs);
-  color: var(--color-warning);
-}
-
-.disabled-check {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background-color: var(--color-surface);
-  padding: var(--space-md) var(--space-lg);
-}
-
-.disabled-check__summary {
-  cursor: pointer;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--color-text-muted);
-}
-
-.disabled-check__content {
-  display: grid;
-  grid-template-columns: minmax(0, 18rem) auto;
-  align-items: start;
-  gap: var(--space-md);
-  margin-top: var(--space-md);
-}
-
-@media (max-width: 720px) {
-  .disabled-check__content {
+/* Tablet / intermediate width (640px - 1099px): vertical + 2-column inspector */
+@media (max-width: 1099px) {
+  .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas:
+      'canvas'
+      'track'
+      'inspector'
+      'css';
+    padding: var(--space-md);
+  }
+
+  .workspace-inspector {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
   }
 }
 
-.app-footer {
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-md);
-}
-
-.package-versions {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
-@media (max-width: 720px) {
-  .app-shell {
-    padding: var(--space-lg) var(--space-md) var(--space-xl);
+/* Mobile (<640px): Canvas + StopTrack on top, 4-tab panel below */
+@media (max-width: 639px) {
+  .workspace-grid {
+    grid-template-areas:
+      'canvas'
+      'track'
+      'tabs'
+      'inspector'
+      'css';
+    gap: var(--space-sm);
+    padding: var(--space-sm);
   }
 
-  .controls-grid {
-    grid-template-columns: minmax(0, 1fr);
+  .mobile-tabs {
+    grid-area: tabs;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    padding: 3px;
+    background-color: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
   }
 
-  .angle-control {
-    grid-template-columns: minmax(0, 1fr);
+  .mobile-tabs__btn {
+    min-height: var(--size-touch-target);
+    padding: 0 var(--space-xs);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background-color: transparent;
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .inspector-metrics {
-    grid-template-columns: minmax(0, 1fr);
+  .mobile-tabs__btn[aria-selected='true'] {
+    background-color: var(--color-control);
+    color: var(--color-text);
+  }
+
+  .workspace-inspector {
+    display: flex;
+    flex-direction: column;
   }
 }
 </style>
