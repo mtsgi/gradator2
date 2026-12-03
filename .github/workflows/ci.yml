@@ -6,6 +6,10 @@ on:
       - master
       - main
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   ci:
@@ -13,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 26 LTS
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.node-version'
           cache: 'npm'
@@ -39,5 +43,78 @@ jobs:
       - name: Install Playwright browser
         run: npx vp exec playwright install --with-deps chromium
 
-      - name: Run E2E smoke tests
+      - name: Run E2E tests
         run: npm run test:e2e
+
+      - name: Build Pages subpath artifact for verification
+        run: npm run build:pages
+        env:
+          GRADATOR_BASE_PATH: /gradator2/
+
+      - name: Verify Pages subpath artifact and E2E
+        run: npm run test:pages
+        env:
+          GRADATOR_BASE_PATH: /gradator2/
+
+  build-pages:
+    name: Build Pages Artifact
+    needs: ci
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 26 LTS
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.node-version'
+          cache: 'npm'
+
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build and stage Pages artifact
+        run: npm run build:pages
+        env:
+          GRADATOR_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+
+      - name: Verify staged Pages artifact
+        run: npm run verify:pages
+        env:
+          GRADATOR_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist-pages
+
+  deploy-pages:
+    name: Deploy to GitHub Pages
+    needs: build-pages
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

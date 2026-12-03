@@ -69,8 +69,27 @@ npm test
 
 # E2E Testの実行（Playwright）
 npm run test:e2e
+
+# GitHub Pages 向けビルド（/gradator2/ 想定で dist-pages/ へステージング）
+npm run build:pages
+
+# GitHub Pages 向け成果物の静的検査＋サブパス実ブラウザ E2E 検証
+npm run test:pages
+
+# GitHub Pages 向け成果物のローカルプレビュー（http://127.0.0.1:4174/gradator2/）
+npm run preview:pages
 ```
+
+## 公開・デプロイ（GitHub Pages）
+
+`apps/web`（Linear Interactive Editor）は GitHub Pages で公開する構成を備えています。
+
+- **公開先 URL**: https://mtsgi.github.io/gradator2/ （初回公開後に利用可能）
+- **デプロイ方式**: [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) 上で `master` ブランチの全 CI 検証（format / lint / type-check / unit test / build / Playwright E2E / `/gradator2/` 本番サブパス検証）が成功した場合のみ、同一コミットのビルド成果物（`dist-pages/`）を公式 GitHub Pages Actions（`configure-pages` / `upload-pages-artifact` / `deploy-pages`）で自動公開します。PR や CI 失敗時はデプロイされません。
+- **将来の拡張**: Issue #19 / #20 で導入予定のライブラリ利用者向けドキュメント（`apps/docs`）は、`dist-pages/docs/` へ配置して `/gradator2/docs/` として単一 artifact に統合できる構成になっています。
+
+GitHub Pages の初期設定（`Settings > Pages > Source: GitHub Actions`）、初回公開手順、公開後の確認チェックリスト、失敗時の再実行・復旧方法、および将来の独自ドメイン移行手順の詳細は [`docs/deployment.md`](./docs/deployment.md) を参照してください。
 
 ## 開発状況
 
-`@gradator/core`・`@gradator/css`（Serializer）および `apps/web` の `linear-gradient` ビジュアルエディタ MVP（Interactive Canvas・水平 Stop トラック・常設インスペクター・常設カラー編集パネル・リアルタイム CSS 出力・レスポンシブ対応）を実装済みです。`radial-gradient` / `conic-gradient` 編集、CSS Parser、プリセット管理は後続 Issue で対応予定です。
+`@gradator/core`・`@gradator/css`（Serializer）および `apps/web` の `linear-gradient` ビジュアルエディタ MVP（Interactive Canvas・水平 Stop トラック・常設インスペクター・常設カラー編集パネル・リアルタイム CSS 出力・レスポンシブ対応）と GitHub Pages 先行公開 CI/CD 基盤を実装済みです。`radial-gradient` / `conic-gradient` 編集、CSS Parser、プリセット管理、公開ドキュメントサイト統合は後続 Issue で対応予定です。

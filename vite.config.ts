@@ -18,7 +18,7 @@ export default defineConfig({
   },
   lint: {
     plugins: ['typescript', 'unicorn', 'oxc'],
-    ignorePatterns: ['dist/**', 'playwright-report/**', 'test-results/**'],
+    ignorePatterns: ['dist/**', 'dist-pages/**', 'playwright-report/**', 'test-results/**'],
     options: {
       typeAware: true,
       typeCheck: true,
