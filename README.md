@@ -4,6 +4,8 @@ CSSグラデーションを視覚的に作成・編集できるエディタ兼Ty
 
 Gradator 2は、初代 [Gradator](https://github.com/mtsgi/gradator) の後継プロジェクトです。CSSグラデーションの作成・編集・解析・シリアライズを、再利用可能なライブラリを中心とした構成で実装します。
 
+![Gradator 2 linear-gradient エディタ（デスクトップ）](./docs/images/linear-editor-desktop.png)
+
 ## 目標
 
 - linear / radial / conic gradient に対応する

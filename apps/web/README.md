@@ -2,6 +2,16 @@
 
 Gradator 2のビジュアルエディタです。Dark Studio / Graphite を基調としたワークスペース型レイアウトと Interactive Canvas により、`linear-gradient` / `repeating-linear-gradient` を視覚的かつ精密に編集できます。
 
+## スクリーンショット
+
+![デスクトップ既定画面（1:1 / 135deg）](../../docs/images/linear-editor-desktop.png)
+
+![デスクトップ 16:9 / 30deg / Repeating 有効時](../../docs/images/linear-editor-repeating-16-9.png)
+
+| モバイル（375px / Gradient タブ）                                              | モバイル（375px / 色タブ）                                           |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| ![モバイル Gradient タブ](../../docs/images/linear-editor-mobile-gradient.png) | ![モバイル 色タブ](../../docs/images/linear-editor-mobile-color.png) |
+
 ## 技術スタック
 
 - Vue 3.5（Composition API / `<script setup>`）、通常 Virtual DOM、`@vitejs/plugin-vue`
