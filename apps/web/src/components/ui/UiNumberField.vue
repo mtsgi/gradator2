@@ -17,6 +17,7 @@ interface UiNumberFieldProps {
   ariaLabel: string;
   suffix?: string;
   formatOptions?: Intl.NumberFormatOptions;
+  compact?: boolean;
 }
 
 const props = withDefaults(defineProps<UiNumberFieldProps>(), {
@@ -27,6 +28,7 @@ const props = withDefaults(defineProps<UiNumberFieldProps>(), {
   id: undefined,
   suffix: undefined,
   formatOptions: undefined,
+  compact: false,
 });
 
 const emit = defineEmits<{
@@ -99,6 +101,7 @@ function handleUpdate(value: number | undefined): void {
     locale="en-US"
     keep-value-on-unparsable-input
     class="ui-number-field"
+    :class="{ 'ui-number-field--compact': compact }"
     @update:model-value="handleUpdate"
   >
     <NumberFieldDecrement
@@ -212,6 +215,16 @@ function handleUpdate(value: number | undefined): void {
   user-select: none;
 }
 
+.ui-number-field--compact .ui-number-field__step {
+  min-width: 1.5rem;
+  padding: 0 2px;
+}
+
+.ui-number-field--compact .ui-number-field__input {
+  min-width: 2.25rem;
+  font-size: var(--text-xs);
+}
+
 @media (pointer: coarse) {
   .ui-number-field,
   .ui-number-field__step {
@@ -220,6 +233,10 @@ function handleUpdate(value: number | undefined): void {
 
   .ui-number-field__step {
     min-width: var(--size-touch-target);
+  }
+
+  .ui-number-field--compact .ui-number-field__step {
+    min-width: 2rem;
   }
 }
 </style>

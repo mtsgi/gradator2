@@ -1,11 +1,15 @@
 import {
+  addStop,
   angle,
   createColorStop,
   createLinearGradient,
+  duplicateStop,
   hsl,
   isColorStop,
   linearAngleDirection,
+  moveStop,
   percentage,
+  removeStop,
   setRepeating as setCoreRepeating,
   setGradientKind,
   srgb,
@@ -33,6 +37,15 @@ import {
 import { formatGradientFunctionName, serializeDeclaration, serializeGradient } from '@gradator/css';
 import { computed, getCurrentScope, onScopeDispose, readonly, ref, shallowRef } from 'vue';
 import { isSameColorValue, normalizeHue, normalizeZero } from '../lib/color-adapter.ts';
+import {
+  canReorderStopWithNeighbor,
+  computeRepeatingPeriodInfo,
+  computeReorderedStopIndex,
+  planStopAdditionAtPercent,
+  planStopAdditionNearSelected,
+  resolveNextSelectedStopIdAfterRemove,
+  type RepeatingPeriodInfo,
+} from '../lib/stop-helpers.ts';
 
 export interface GradientCommitEvent {
   readonly previous: Gradient;
@@ -70,6 +83,7 @@ export interface LiveEditOptions {
 
 export interface GradientStateOperationSuccess extends GradientOperationSuccess<Gradient> {
   readonly transactionId?: number;
+  readonly stopId?: string;
 }
 
 export type GradientStateOperationResult = GradientStateOperationSuccess | GradientOperationFailure;
@@ -236,9 +250,34 @@ export function isSameGradient(a: Gradient, b: Gradient): boolean {
 }
 
 /**
- * Creates the minimal 2-stop default Gradient used for the UI foundation PoC.
- * Includes one `srgb` stop and one `hsl` stop so both `@gradator/core` color
- * spaces can be verified directly.
+ * Creates the default 2-stop `linear-gradient` for the product editor:
+ * `135deg`, both stops in `srgb` (`#38bdf8` at `0%` -> `#8b5cf6` at `100%`)
+ * for clean, consistent initial CSS output.
+ */
+export function createDefaultLinearGradient(): Gradient {
+  return createLinearGradient({
+    id: 'linear-default',
+    repeating: false,
+    direction: linearAngleDirection(angle(135, 'deg')),
+    stops: [
+      createColorStop({
+        id: 'stop-1',
+        color: srgb(56, 189, 248, 1),
+        position: percentage(0),
+      }),
+      createColorStop({
+        id: 'stop-2',
+        color: srgb(139, 92, 246, 1),
+        position: percentage(100),
+      }),
+    ],
+  });
+}
+
+/**
+ * Creates the minimal 2-stop PoC Gradient used for the `#18` UI foundation
+ * regression harness. Includes one `srgb` stop and one `hsl` stop so both
+ * `@gradator/core` color spaces can be verified directly.
  */
 export function createDefaultPocGradient(): Gradient {
   return createLinearGradient({
@@ -296,7 +335,7 @@ function extractColorStops(stops: readonly GradientStop[]): readonly ColorStop[]
 }
 
 export function useGradientState(options?: UseGradientStateOptions) {
-  const initial = options?.initialGradient ?? createDefaultPocGradient();
+  const initial = options?.initialGradient ?? createDefaultLinearGradient();
   const gradient = shallowRef<Gradient>(initial);
   const lastOperationError = shallowRef<GradientOperationError | null>(null);
   const commitCount = ref(0);
@@ -307,7 +346,18 @@ export function useGradientState(options?: UseGradientStateOptions) {
   const selectedStopId = ref<string | null>(initialColorStop?.id ?? null);
 
   let nextTransactionId = 0;
+  let nextStopSequence = 1;
   let pendingTransaction: PendingTransaction | null = null;
+
+  function allocateStopId(stops: readonly GradientStop[]): string {
+    const existingIds = new Set(stops.map((stop) => stop.id));
+    while (existingIds.has(`stop-${nextStopSequence}`)) {
+      nextStopSequence += 1;
+    }
+    const id = `stop-${nextStopSequence}`;
+    nextStopSequence += 1;
+    return id;
+  }
 
   const validation = computed(() => validateGradient(gradient.value));
   const serialization = computed(() => serializeGradient(gradient.value));
@@ -317,6 +367,31 @@ export function useGradientState(options?: UseGradientStateOptions) {
     formatGradientFunctionName(gradient.value.kind, gradient.value.repeating),
   );
   const colorStops = computed<readonly ColorStop[]>(() => extractColorStops(gradient.value.stops));
+  const canRemoveStop = computed(() => colorStops.value.length > 2);
+  const repeatingPeriod = computed<RepeatingPeriodInfo | null>(() =>
+    computeRepeatingPeriodInfo(colorStops.value),
+  );
+
+  /**
+   * Horizontal (`90deg`) CSS rendering for the Stop editing track, generated
+   * through `@gradator/css`'s real Serializer while preserving `repeating` and
+   * all stops verbatim.
+   */
+  const horizontalTrackCss = computed<string | null>(() => {
+    const current = gradient.value;
+    if (current.kind !== 'linear') {
+      return null;
+    }
+    const horizontalLinear = createLinearGradient({
+      id: current.id,
+      repeating: current.repeating,
+      direction: linearAngleDirection(angle(90, 'deg')),
+      stops: current.stops,
+    });
+    const serialized = serializeGradient(horizontalLinear);
+    return serialized.ok ? serialized.css : null;
+  });
+
   const selectedStop = computed<ColorStop | null>(() => {
     const stops = colorStops.value;
     if (stops.length === 0) {
@@ -550,6 +625,168 @@ export function useGradientState(options?: UseGradientStateOptions) {
     );
   }
 
+  /**
+   * Atomically updates a stop's `%` position and reorders its array index if it
+   * strictly crosses comparable `%` neighbors, using `@gradator/core`'s
+   * `updateStop()` and `moveStop()` within a single `applyOperation()` step.
+   */
+  function setStopPositionAndOrder(
+    stopId: string,
+    percentValue: number,
+    editOptions?: LiveEditOptions,
+  ): GradientStateOperationResult {
+    const commit = editOptions?.commit ?? true;
+    const normalizedPercent = normalizeZero(percentValue);
+    const operationKey = editOptions?.operationKey ?? `stop-position:${stopId}`;
+    return applyOperation(
+      (current) => {
+        const updated = updateStop(current, stopId, { position: percentage(normalizedPercent) });
+        if (!updated.ok) {
+          return updated;
+        }
+        const targetIndex = computeReorderedStopIndex(
+          updated.gradient.stops,
+          stopId,
+          normalizedPercent,
+        );
+        const currentIndex = updated.gradient.stops.findIndex((stop) => stop.id === stopId);
+        if (targetIndex === -1 || targetIndex === currentIndex) {
+          return updated;
+        }
+        return moveStop(updated.gradient, stopId, targetIndex);
+      },
+      {
+        commit,
+        operationKey,
+        transactionId: editOptions?.transactionId,
+        reason: operationKey,
+      },
+    );
+  }
+
+  function addColorStopAt(
+    percentValue: number,
+    addOptions?: { readonly color?: Color },
+  ): GradientStateOperationResult {
+    let createdStopId: string | undefined;
+    const result = applyOperation(
+      (current) => {
+        const plan = planStopAdditionAtPercent(current.stops, percentValue, selectedStopId.value);
+        const id = allocateStopId(current.stops);
+        createdStopId = id;
+        const nextStop = createColorStop({
+          id,
+          color: addOptions?.color ?? plan.color,
+          position: percentage(plan.percent),
+        });
+        return addStop(current, nextStop, { index: plan.index });
+      },
+      {
+        commit: true,
+        operationKey: 'add-stop',
+        reason: 'add-stop',
+      },
+    );
+
+    if (result.ok && createdStopId !== undefined) {
+      selectedStopId.value = createdStopId;
+      return { ...result, stopId: createdStopId };
+    }
+    return result;
+  }
+
+  function addColorStopNearSelected(): GradientStateOperationResult {
+    let createdStopId: string | undefined;
+    const result = applyOperation(
+      (current) => {
+        const plan = planStopAdditionNearSelected(current.stops, selectedStopId.value);
+        const id = allocateStopId(current.stops);
+        createdStopId = id;
+        const nextStop = createColorStop({
+          id,
+          color: plan.color,
+          position: percentage(plan.percent),
+        });
+        return addStop(current, nextStop, { index: plan.index });
+      },
+      {
+        commit: true,
+        operationKey: 'add-stop',
+        reason: 'add-stop',
+      },
+    );
+
+    if (result.ok && createdStopId !== undefined) {
+      selectedStopId.value = createdStopId;
+      return { ...result, stopId: createdStopId };
+    }
+    return result;
+  }
+
+  function duplicateColorStop(stopId: string): GradientStateOperationResult {
+    let duplicatedId: string | undefined;
+    const result = applyOperation(
+      (current) => {
+        const id = allocateStopId(current.stops);
+        duplicatedId = id;
+        return duplicateStop(current, stopId, { id });
+      },
+      {
+        commit: true,
+        operationKey: 'duplicate-stop',
+        reason: 'duplicate-stop',
+      },
+    );
+
+    if (result.ok && duplicatedId !== undefined) {
+      selectedStopId.value = duplicatedId;
+      return { ...result, stopId: duplicatedId };
+    }
+    return result;
+  }
+
+  function removeColorStop(stopId: string): GradientStateOperationResult {
+    let nextSelectedId: string | null = selectedStopId.value;
+    const result = applyOperation(
+      (current) => {
+        const currentColorStops = extractColorStops(current.stops);
+        if (currentColorStops.length <= 2) {
+          return { ok: true, gradient: current };
+        }
+        nextSelectedId = resolveNextSelectedStopIdAfterRemove(currentColorStops, stopId);
+        return removeStop(current, stopId);
+      },
+      {
+        commit: true,
+        operationKey: 'remove-stop',
+        reason: 'remove-stop',
+      },
+    );
+
+    if (result.ok && selectedStopId.value === stopId) {
+      selectedStopId.value = nextSelectedId;
+    }
+    return result;
+  }
+
+  function reorderStop(stopId: string, direction: 'prev' | 'next'): GradientStateOperationResult {
+    return applyOperation(
+      (current) => {
+        if (!canReorderStopWithNeighbor(current.stops, stopId, direction)) {
+          return { ok: true, gradient: current };
+        }
+        const index = current.stops.findIndex((stop) => stop.id === stopId);
+        const targetIndex = direction === 'prev' ? index - 1 : index + 1;
+        return moveStop(current, stopId, targetIndex);
+      },
+      {
+        commit: true,
+        operationKey: 'reorder-stop',
+        reason: 'reorder-stop',
+      },
+    );
+  }
+
   function selectStop(stopId: string): void {
     if (colorStops.value.some((stop) => stop.id === stopId)) {
       selectedStopId.value = stopId;
@@ -573,8 +810,11 @@ export function useGradientState(options?: UseGradientStateOptions) {
     serialization,
     declaration,
     serializedCss,
+    horizontalTrackCss,
     functionName,
     colorStops,
+    canRemoveStop,
+    repeatingPeriod,
     selectedStop,
     angleDegrees,
     applyOperation,
@@ -585,6 +825,12 @@ export function useGradientState(options?: UseGradientStateOptions) {
     setAngleDegrees,
     setStopColor,
     setStopPosition,
+    setStopPositionAndOrder,
+    addColorStopAt,
+    addColorStopNearSelected,
+    duplicateColorStop,
+    removeColorStop,
+    reorderStop,
     selectStop,
   };
 }

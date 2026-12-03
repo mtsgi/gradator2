@@ -57,22 +57,23 @@ GradientのルールをVueコンポーネント側へ重複実装せず、`core`
 UI基盤の構成と設計方針:
 
 - **Reka UI の採用方針（Stable プリミティブ限定）**: `reka-ui` 2.12.x（通常 VDOM エントリーポイント）の **Stable プリミティブ**（`ConfigProvider` / `Slider` / `NumberField` / `Select` / `Switch` / `Popover` / `Dialog`）を `apps/web/src/components/ui/` の薄いラッパー群で利用します。Reka UI 2.12 時点で Alpha ステータスである Color 系プリミティブ（`ColorArea` / `ColorSlider` / `ColorField` / `ColorSwatch`）は採用を見送り、Stable プリミティブと独自 2D HSV カラーエリア（`UiColorArea2d`）を組み合わせて `UiColorPicker` を構成します（将来の Stable 昇格・メジャー更新時の再評価は許容）。Stop 編集トラックなど Gradient 固有の操作系も必要に応じて独自コンポーネントとします。
-- **CSS Custom Properties によるデザイントークン**: `apps/web/src/styles/tokens.css` と `base.css` にサーフェス階層・境界線・テキスト・アクセント・フォーカスリング・状態色・余白・角丸・`z-index`・タッチターゲット最小サイズ（`44px`）・`prefers-reduced-motion` 対応をセマンティックトークンとして集約します。
-- **色モデル変換アダプタ（`apps/web/src/lib/color-adapter.ts`）**:
-  - `@gradator/core` の `Color`（`srgb` / `hsl`）と UI 編集表現（2D HSV・HEX・表示用 CSS 文字列）の相互変換を担当します。
-  - 原則として RGB / HSL / HSV チャンネルの整数丸めは行わずモデルの数値精度を保持し、整数丸めは HEX 出力や UI 表示境界のみに限定します。
-  - 編集対象 stop の `Color.space`（`srgb` / `hsl`）を書き戻し時も保持し、色空間の変更は明示的な UI 操作のみで行います。
-  - Alpha のみの変更は HSV 等への色空間変換を行わず元の色空間と各色チャンネルをそのまま維持します。未変更の HEX 入力での Enter / blur や数値フィールドの未編集 blur でも不要な量子化や更新を発生させません。
-  - HSL モデルでは無彩色（`s = 0` や `l = 0 / 100`）でもモデルに明示された `h` を尊重し、sRGB の無彩色では編集セッション中の Hue を、黒色（`v = 0`）付近では HSV 編集セッション中の Saturation を保持します。別 Stop への切替や外部からのモデル更新時はセッション状態を明示同期します。
-  - `h` の `[0, 360)` 周期正規化とチャンネルクランプにより、色編集に起因する不正値や色チャンネル警告を発生させないことを保証します（Gradient 全体の順序警告や repeating 間隔警告等の有無は `validateGradient()` の責務です）。
-- **`shallowRef` による immutable 状態管理と `live` / `commit` 境界（`apps/web/src/composables/useGradientState.ts`）**:
-  - `shallowRef<Gradient>` を単一の真実源とし、公開時はディープ Proxy 化を避ける `computed` 経由で生の immutable スナップショットを返します。`validation` / `serialization` / `declaration` / `functionName` 等の派生状態も `computed` で導出します。
+- **CSS Custom Properties によるデザイントークン（Dark Studio / Graphite）**: `apps/web/src/styles/tokens.css` と `base.css` に無彩色ダーク基調（Canvas `#111318` / Background `#17191E` / Surface `#23262C` / Control `#30343D` / Border `#3B3F49` / Text `#E8EAF0` / Muted `#969BA8` / Accent `#818CF8`）のフラットなサーフェス階層・境界線・テキスト・フォーカスリング・状態色・余白・角丸（4〜6px）・`z-index`・タッチターゲット最小サイズ（`44px`）・`prefers-reduced-motion` 対応をセマンティックトークンとして集約し、ユーザーが作成するグラデーションを主役にします。
+- **ワークスペース型 `linear-gradient` エディタと Interactive Canvas**:
+  - **実 CSS プレビュー + SVG ガイド分離**: プレビュー矩形および水平 Stop トラックの描画には `@gradator/css` の `serializeGradient()` が生成した実際の CSS をそのまま適用し、独自のグラデーション描画エンジンは持ちません。SVG オーバーレイは編集ガイド・ハンドルのみを担当し、将来の `radial`（#10）/ `conic`（#11）拡張を見据えて共通シェル `GradientCanvas` と種別固有ガイド `LinearCanvasGuide` を分離しています。
+  - **CSS Images 仕様準拠の幾何計算と矩形外ハンドル（`apps/web/src/lib/linear-geometry.ts`）**: プレビュー矩形 $(W, H)$・角度 $\theta$ に対し $u = (\sin\theta, -\cos\theta)$、$L = |W\sin\theta| + |H\cos\theta|$、$S = C - uL/2$、$E = C + uL/2$ を計算します。任意の角度における端点と終点外側オフセット（20〜24px）角度ハンドルの最大軌道半径からプレビュー矩形サイズを閉形式で算出するため、全 360°・全比率（既定 `1:1`、`4:3` / `16:9` / `9:16`）で矩形外ハンドル（延長部は破線表示）が欠けず、ガイド表示切替でもプレビュー位置・サイズ・CSS は変化しません。
+  - **Stop 編集・交差・ハードストップ・Repeating（`apps/web/src/lib/stop-helpers.ts`）**: 追加時の初期色は独自補間を持たず選択/直前 Stop の `Color` を色空間・精度ごとコピーします。ドラッグ・数値入力とも編集対象 Stop が比較可能な `%` 隣接 Stop を厳密に越えた場合のみ `updateStop()` + `moveStop()` を 1 トランザクションでアトミック実行し、同値（ハードストップ）の順序を安定保持しつつ一覧の `↑` / `↓` で入替・複製・個別選択を可能にしています。未編集の逆順・`ColorHint`・省略位置・非 `%` 単位は暗黙変換しません。Repeating 有効時も Stop 位置を変更せず、水平トラック背景へ `repeating-linear-gradient` を適用し基準周期区間をトラック・Canvas 上でハイライト表示します。
+  - **ドラッグ粒度・スナップ・数値精度の両立**: ポインタードラッグは開発者が使いやすい整数刻み（角度 `1°`・位置 `1%`、`Shift` で `15°` / `5%` スナップ）とする一方、数値入力（`UiNumberField`）では任意の小数精度と `[0, 360)` 周期折り返しをそのまま保持し、CSS 出力は `CSS宣言`（既定 `background-image`） / `関数のみ` とも Serializer 出力と同一のプレーン等幅文字列を表示・コピーします。
+- **常設カラー編集パネル分離と色モデル変換アダプタ（`UiColorEditorPanel.vue` / `apps/web/src/lib/color-adapter.ts`）**:
+  - `#18` の `UiColorPicker` から色編集パネル本体（2D HSV・独立 S/V レンジ・Hue・Alpha・HEX・sRGB / HSL 明示切替・チャンネル数値入力）を `UiColorEditorPanel` として分離し、デスクトップ常設インスペクターおよびモバイル `色` タブで共有します（`UiColorPicker` は `UiPopover` + `UiColorEditorPanel` の薄いラッパーとして互換維持）。
+  - `@gradator/core` の `Color`（`srgb` / `hsl`）と UI 編集表現（2D HSV・HEX・表示用 CSS 文字列）の相互変換を担当し、RGB / HSL / HSV チャンネルの数値精度保持、`Color.space` 保持、Alpha 単独変更、未編集 HEX / 数値入力の no-op、HSL 無彩色 Hue 保持、HSV 黒色彩度保持、Stop 切替・タブ切替時の明示セッション同期と保留確定を維持します。
+- **`shallowRef` による immutable 状態管理とリークレスなジェスチャ追跡（`useGradientState.ts` / `useGestureTransactions.ts`）**:
+  - `shallowRef<Gradient>` を単一の真実源とし、公開時はディープ Proxy 化を避ける `computed` 経由で生の immutable スナップショットを返します。`validation` / `serialization` / `declaration` / `horizontalTrackCss` / `repeatingPeriod` / `functionName` 等の派生状態も `computed` で導出します。
   - `applyOperation()` では Gradient 全体の暗黙正規化を行わず、正規化は編集対象フィールド（角度・色チャンネル・`-0` 等）に限定することで、編集対象外の Stop やジオメトリの値・オブジェクト参照を保持します。
-  - ドラッグ中の連続更新（`live`）と確定操作（`commit`）を分離し、将来の Undo / Redo 履歴管理へ接続できる薄い `onCommit` フックを備えます。各操作セッション（ジェスチャ ID）は `operationKey` と単調増加する `transactionId` に対応付けて `live` 更新・`commit`・`cancel` のすべてへ伝播し、別操作・古い操作からの遅延 `live` 更新や `commit` / `cancel` が現在のトランザクションを再開・確定・取消しないようにします。確定時は参照比較だけでなく構造的な値等価（`isSameGradient()`）を判定し、開始時と同値へ戻った操作は no-op として不要な commit を発火しません。
-  - `pointerup` は 1 回だけ確定、`pointercancel` は開始前スナップショットへ取消復元、`lostpointercapture` は未終了ドラッグのみ 1 回確定、Popover 閉鎖・アンマウント・別操作開始時は保留中操作を自動確定するライフサイクルを徹底し、二重発火・次操作への状態持ち越し・マルチタッチでのアクティブポインター上書きを防ぎます。
-- **アクセシビリティ・キーボード・タッチ・モバイル幅**:
-  - 2D HSV エリアは 2D ポインター/タッチ操作・2D キーボード操作に加え、彩度・明度それぞれを独立して操作できるネイティブ `<input type="range">` を併設し、ARIA 属性・`disabled` 状態・`:focus-visible` フォーカスリングを確保します。
-  - モバイル幅（375px）では 1 カラムレイアウト、Popover の衝突回避とビューポート内収まり、`touch-action: none`、十分なタップ領域（44px）を確保します。
+  - ドラッグ中の連続更新（`live`）と確定操作（`commit`）を分離し、将来の Undo / Redo 履歴管理へ接続できる `onCommit` フックを備えます。`useGestureTransactions` は進行中ジェスチャ（`activeTransactions`）と中断済みジェスチャ（`supersededGestures`）を分離管理し、通常終了時に即解放・中断時は遅延 `commit` / `cancel` 到達まで遮断することで、`#18` の 64 件上限による古い操作再開リスクを解消しています。確定時は構造的な値等価（`isSameGradient()`）を判定し、開始時と同値へ戻った操作は no-op として不要な commit を発火しません。
+  - すべてのポインター操作系（Canvas 角度/Stop ハンドル・Stop トラック・角度ダイヤル・2D カラーエリア・スライダー）で `pointerup` 1 回確定、`pointercancel` 開始前スナップショット復元、`lostpointercapture` 未終了時 1 回確定、ガイド非表示・Stop 切替・タブ切替・アンマウント時の保留自動確定、およびマルチタッチでのアクティブポインター保護を徹底します。
+- **レスポンシブ・アクセシビリティ・テストハーネス**:
+  - `1100px` 以上は 2 ペイン（Canvas＋トラック＋CSS 出力／右常設インスペクター）、`640〜1099px` は縦型＋設定 2 列、`640px` 未満（375px 対応）は上部 Canvas＋Stop トラック・下部 4 タブ（`Gradient` / `Stops` / `色` / `CSS`）でオーバーレイなしにライブプレビューを見ながら色編集でき、横スクロール 0 と 44px タップ領域・キーボード代替操作・ARIA 属性を確保します。
+  - 本番 UI からは PoC 用の診断・`disabled` 確認ブロックを分離し、`import.meta.env.DEV` かつ `?harness=ui-foundation` 時のみ動的インポートされる開発限定ハーネス（本番バンドルからは完全除外）で `#18` UI 基盤の単体回帰テストを維持します。
 
 ## データフロー
 

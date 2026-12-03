@@ -4,7 +4,7 @@ test.describe('Reka UI foundation & gradient state integration', () => {
   test('controls gradient kind, repeating, angle slider/number-field, and inspector dialog via pointer and keyboard', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?harness=ui-foundation');
 
     const cssPreview = page.getByTestId('gradient-css');
     const commitCounter = page.getByTestId('commit-count');
@@ -74,7 +74,7 @@ test.describe('Reka UI foundation & gradient state integration', () => {
   test('edits color via 2D HSV area, independent S/V ranges, alpha-only preservation, HEX no-op, space toggle, and HSL hue preservation', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?harness=ui-foundation');
 
     const cssPreview = page.getByTestId('gradient-css');
     const commitCounter = page.getByTestId('commit-count');
@@ -186,7 +186,7 @@ test.describe('Reka UI foundation & gradient state integration', () => {
   test('verifies UiColorArea2d disabled state, ARIA attributes, and focus exclusion', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?harness=ui-foundation');
 
     const details = page.getByTestId('disabled-check-section');
     await details.locator('summary').click();
@@ -211,7 +211,7 @@ test.describe('Reka UI foundation & gradient state integration', () => {
   test('handles pointercancel revert and lostpointercapture single-commit without state leakage', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?harness=ui-foundation');
 
     const cssPreview = page.getByTestId('gradient-css');
     const commitCounter = page.getByTestId('commit-count');
@@ -352,7 +352,7 @@ test.describe('Reka UI foundation & gradient state integration', () => {
   test('recovers cleanly on UiSlider after pointercancel for keyboard, focus change, and re-drag without missing or duplicate commits', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?harness=ui-foundation');
 
     const cssPreview = page.getByTestId('gradient-css');
     const commitCounter = page.getByTestId('commit-count');
@@ -432,7 +432,7 @@ test.describe('Reka UI foundation & gradient state integration', () => {
   test('protects active pointer from multi-touch overwrite and isolates intersecting operations from delayed cancels', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?harness=ui-foundation');
 
     const cssPreview = page.getByTestId('gradient-css');
     const commitCounter = page.getByTestId('commit-count');
@@ -684,7 +684,7 @@ test.describe('Reka UI foundation & gradient state integration', () => {
   test('propagates transactionId on live updates across separate top-level UiSliders during concurrent multi-touch', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?harness=ui-foundation');
 
     const cssPreview = page.getByTestId('gradient-css');
     const commitCounter = page.getByTestId('commit-count');
@@ -803,7 +803,7 @@ test.describe('Mobile viewport & touch-capable interaction', () => {
   test('fits 375px viewport without overflow and supports touch interactions & touch pointercancel', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?harness=ui-foundation');
 
     // No horizontal overflow at 375px width
     const hasHorizontalOverflow = await page.evaluate(
