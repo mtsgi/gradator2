@@ -11,6 +11,7 @@ interface EditorToolbarProps {
 defineProps<EditorToolbarProps>();
 
 const emit = defineEmits<{
+  'select:kind': [kind: GradientKind];
   copy: [];
 }>();
 </script>
@@ -23,21 +24,20 @@ const emit = defineEmits<{
         class="editor-toolbar__kind-btn"
         :aria-pressed="activeKind === 'linear'"
         data-testid="kind-btn-linear"
+        @click="emit('select:kind', 'linear')"
       >
         <MoveUpRight :size="16" class="ui-icon" aria-hidden="true" />
         <span>Linear</span>
       </button>
       <button
         type="button"
-        class="editor-toolbar__kind-btn editor-toolbar__kind-btn--upcoming"
-        disabled
-        aria-label="Radial（準備中）"
-        title="Radial グラデーション編集は準備中です"
+        class="editor-toolbar__kind-btn"
+        :aria-pressed="activeKind === 'radial'"
         data-testid="kind-btn-radial"
+        @click="emit('select:kind', 'radial')"
       >
         <CircleDot :size="16" class="ui-icon" aria-hidden="true" />
         <span>Radial</span>
-        <span class="editor-toolbar__badge" aria-hidden="true">準備中</span>
       </button>
       <button
         type="button"

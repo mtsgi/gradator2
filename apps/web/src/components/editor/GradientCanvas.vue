@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Eye, EyeOff } from '@lucide/vue';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   CANVAS_ANGLE_HANDLE_OFFSET,
   CANVAS_ASPECT_RATIOS,
@@ -21,6 +21,7 @@ const props = defineProps<GradientCanvasProps>();
 const emit = defineEmits<{
   'update:aspectRatio': [ratio: CanvasAspectRatio];
   'update:showGuide': [show: boolean];
+  'update:previewRect': [rect: Rect2D];
 }>();
 
 const stageRef = ref<HTMLElement | null>(null);
@@ -67,6 +68,14 @@ const previewRect = computed<Rect2D>(() =>
     angleHandleOffset: angleHandleOffset.value,
     edgePadding: edgePadding.value,
   }),
+);
+
+watch(
+  previewRect,
+  (nextRect) => {
+    emit('update:previewRect', nextRect);
+  },
+  { immediate: true },
 );
 
 const previewBoxStyle = computed(() => ({

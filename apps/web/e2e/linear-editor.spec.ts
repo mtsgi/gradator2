@@ -16,7 +16,7 @@ test.describe('Gradator 2 linear-gradient editor MVP', () => {
     const githubLink = page.getByRole('link', { name: /GitHub/ });
     await expect(githubLink).toHaveAttribute('href', 'https://github.com/mtsgi/gradator2');
     await expect(page.getByTestId('kind-btn-linear')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('kind-btn-radial')).toBeDisabled();
+    await expect(page.getByTestId('kind-btn-radial')).toBeEnabled();
     await expect(page.getByTestId('kind-btn-conic')).toBeDisabled();
 
     // Default aspect ratio is 1:1 (square preview) and guide is initially visible
@@ -1601,8 +1601,8 @@ test.describe('Mobile full-width 4-tab layout, responsive breakpoints, and Lucid
       await expect(control.locator('svg.lucide')).toHaveAttribute('aria-hidden', 'true');
     }
 
-    // Radial / Conic remain clearly disabled and non-interactive
-    await expect(page.getByTestId('kind-btn-radial')).toBeDisabled();
+    // Radial is enabled while Conic remains disabled and non-interactive
+    await expect(page.getByTestId('kind-btn-radial')).toBeEnabled();
     await expect(page.getByTestId('kind-btn-conic')).toBeDisabled();
 
     // Guide toggle swaps icon cleanly while keeping accessible label and state

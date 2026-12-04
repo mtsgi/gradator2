@@ -1,11 +1,19 @@
 import {
   angle,
+  circleRadialRadiusSize,
   createColorStop,
   createLinearGradient,
+  createRadialGradient,
+  ellipseRadialRadiiSize,
+  gradientPosition,
+  horizontalEdgeOffset,
   hsl,
+  length,
   linearAngleDirection,
   percentage,
+  positionValue,
   srgb,
+  verticalKeyword,
 } from '@gradator/core';
 import { effectScope } from 'vue';
 import { describe, expect, it } from 'vitest';
@@ -464,7 +472,7 @@ describe('useGradientState', () => {
     expect(state.angleDegrees.value).toBe(0);
     expect(state.functionName.value).toBe('conic-gradient');
     state.setAngleDegrees(45, { commit: true });
-    expect(state.serializedCss.value).toMatch(/^conic-gradient\(from 45deg,/);
+    expect(state.serializedCss.value).toMatch(/^conic-gradient\(from 45deg at 50% 50%,/);
 
     state.setRepeating(true);
     expect(state.functionName.value).toBe('repeating-conic-gradient');
@@ -642,5 +650,141 @@ describe('useGradientState', () => {
     ).toBe(true);
     expect(state.angleDegrees.value).toBe(90);
     expect(commits).toHaveLength(1);
+  });
+
+  it('switches Linear <-> Radial preserving shared stops/repeating/selection and per-kind session geometry', () => {
+    const state = useGradientState();
+
+    // Customize Linear angle, stops, repeating, and selection
+    state.setAngleDegrees(45, { commit: true });
+    state.setRepeating(true);
+    state.addColorStopAt(50);
+    const addedStopId = state.selectedStopId.value;
+    expect(addedStopId).toBe('stop-3');
+
+    // First switch to Radial -> explicit ellipse farthest-corner at 50% 50%
+    const toRadial = state.setKind('radial');
+    expect(toRadial.ok).toBe(true);
+    expect(state.gradient.value.kind).toBe('radial');
+    expect(state.gradient.value.repeating).toBe(true);
+    expect(state.selectedStopId.value).toBe(addedStopId);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-1', 'stop-3', 'stop-2']);
+    expect(state.serializedCss.value).toBe(
+      'repeating-radial-gradient(ellipse farthest-corner at 50% 50%, rgb(56 189 248) 0%, rgb(56 189 248) 50%, rgb(139 92 246) 100%)',
+    );
+    expect(state.horizontalTrackCss.value).toBe(
+      'repeating-linear-gradient(90deg, rgb(56 189 248) 0%, rgb(56 189 248) 50%, rgb(139 92 246) 100%)',
+    );
+
+    // Edit Radial geometry (circle + closest-side + center 25% 75%)
+    state.setRadialShape('circle', { width: 200, height: 200 });
+    state.setRadialExtent('closest-side');
+    state.setRadialPosition(
+      gradientPosition(positionValue(percentage(25)), positionValue(percentage(75))),
+      { commit: true },
+    );
+    expect(state.serializedCss.value).toContain('circle closest-side at 25% 75%');
+
+    // Switch back to Linear -> restores 45deg while keeping shared stops/repeating
+    state.setKind('linear');
+    expect(state.gradient.value.kind).toBe('linear');
+    expect(state.angleDegrees.value).toBe(45);
+    expect(state.gradient.value.repeating).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-1', 'stop-3', 'stop-2']);
+
+    // Mutate stops while in Linear, then return to Radial -> restores circle closest-side at 25% 75% with NEW stops!
+    state.setStopPositionAndOrder('stop-3', 30, { commit: true });
+    state.setKind('radial');
+    expect(state.serializedCss.value).toBe(
+      'repeating-radial-gradient(circle closest-side at 25% 75%, rgb(56 189 248) 0%, rgb(56 189 248) 30%, rgb(139 92 246) 100%)',
+    );
+  });
+
+  it('supports atomic Extent -> Custom live drag, cancel rollback to Extent, 2-axis center cancel, and Circle <-> Ellipse custom conversion', () => {
+    const commits: GradientCommitEvent[] = [];
+    const state = useGradientState({ onCommit: (e) => commits.push(e) });
+    state.setKind('radial');
+    const beforeDragCommits = commits.length;
+
+    // 1. Live drag from Extent -> Custom then cancel reverts cleanly back to farthest-corner
+    const liveRes = state.setRadialSize(ellipseRadialRadiiSize(percentage(60), percentage(70.71)), {
+      commit: false,
+      operationKey: 'radial-radius-x',
+      gestureId: 10,
+    });
+    expect(liveRes.ok).toBe(true);
+    expect(state.serializedCss.value).toContain('ellipse 60% 70.71% at 50% 50%');
+
+    expect(
+      state.cancelPending({
+        operationKey: 'radial-radius-x',
+        gestureId: 10,
+      }),
+    ).toBe(true);
+    expect(state.serializedCss.value).toContain('ellipse farthest-corner at 50% 50%');
+    expect(commits).toHaveLength(beforeDragCommits);
+
+    // 2. Live 2-axis Center drag + cancel reverts both axes atomically
+    state.setRadialPosition(
+      gradientPosition(positionValue(percentage(20)), positionValue(percentage(80))),
+      { commit: false, operationKey: 'radial-center', gestureId: 11 },
+    );
+    expect(state.serializedCss.value).toContain('at 20% 80%');
+    state.cancelPending({ operationKey: 'radial-center', gestureId: 11 });
+    expect(state.serializedCss.value).toContain('at 50% 50%');
+
+    // 3. Switch to Custom via Inspector (200x100 preview): farthest-corner => rx = 100*sqrt2 (70.71%), ry = 50*sqrt2 (70.71%)
+    state.setRadialCustomMode({ width: 200, height: 100 });
+    expect(state.serializedCss.value).toContain('ellipse 70.71% 70.71% at 50% 50%');
+
+    // 4. Ellipse Custom (50% of 200 = 100px, 50% of 100 = 50px) -> Circle: arithmetic mean 75px
+    state.setRadialSize(ellipseRadialRadiiSize(percentage(50), percentage(50)), { commit: true });
+    state.setRadialShape('circle', { width: 200, height: 100 });
+    expect(state.serializedCss.value).toContain('circle 75px at 50% 50%');
+
+    // 5. Circle Custom (75px) -> Ellipse: duplicates 75px to both axes
+    state.setRadialShape('ellipse', { width: 200, height: 100 });
+    expect(state.serializedCss.value).toContain('ellipse 75px 75px at 50% 50%');
+
+    // 6. Mixed relative unit Ellipse -> Circle falls back to farthest-corner without guessing
+    state.setRadialSize(ellipseRadialRadiiSize(length(10, 'rem'), percentage(50)), {
+      commit: true,
+    });
+    state.setRadialShape('circle', { width: 200, height: 100 });
+    expect(state.serializedCss.value).toContain('circle farthest-corner at 50% 50%');
+  });
+
+  it('preserves untouched non-% position axes and suppresses horizontalTrackCss for Radial gradients containing Length stops', () => {
+    const radialWithSpecials = createRadialGradient({
+      id: 'radial-special',
+      shape: 'circle',
+      size: circleRadialRadiusSize(length(80, 'px')),
+      position: gradientPosition(
+        horizontalEdgeOffset('right', length(20, 'px')),
+        verticalKeyword('bottom'),
+      ),
+      stops: [
+        createColorStop({
+          id: 's1',
+          color: srgb(56, 189, 248, 1),
+          position: percentage(0),
+        }),
+        createColorStop({
+          id: 's2',
+          color: srgb(139, 92, 246, 1),
+          position: length(60, 'px'),
+        }),
+      ],
+    });
+    const state = useGradientState({ initialGradient: radialWithSpecials });
+
+    // Non-% stop must NOT synthesize misleading horizontal track CSS or mutate unit
+    expect(state.hasNonPercentStop.value).toBe(true);
+    expect(state.horizontalTrackCss.value).toBeNull();
+    expect(state.serializedCss.value).toContain('60px');
+
+    // Editing only Y axis preserves untouched X axis (`right 20px`) verbatim
+    state.setRadialPositionAxisPercent('y', 30, { commit: true });
+    expect(state.serializedCss.value).toContain('at right 20px top 30%');
   });
 });
