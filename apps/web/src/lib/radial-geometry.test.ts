@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeRadialGeometry,
   computeRadialHandleLayout,
+  computeRadialRepeatingGuide,
   computeRelativeCenterDrag,
   computeRelativeRadiusDrag,
   computeRelativeStopDrag,
@@ -28,12 +29,20 @@ import {
   convertExtentToCustomSize,
   convertLengthToPxExact,
   getRadialHandleMetrics,
+  isFiniteGradientPosition,
+  isFiniteRadialSize,
   projectPointToRadialStopPercent,
   RADIAL_MAX_SVG_ELLIPSE_RADIUS,
   resolveEffectiveRadialShape,
   resolveEffectiveRadialSize,
+  resolveExtentToCustomConversion,
+  resolveLengthPercentageToCssPx,
   resolveLengthToCssPx,
   resolveRadialPositionAxis,
+  roundTo2Decimals,
+  safeArithmeticMean,
+  snapRadialCenterPercent,
+  snapRadialRadiusValue,
 } from './radial-geometry.ts';
 
 function makeStops(percents: readonly number[]): readonly ColorStop<LengthPercentage>[] {
@@ -651,6 +660,366 @@ describe('radial-geometry', () => {
       expect(computeRelativeStopDrag(stopOrigin, 320, false)).toBe(50);
       expect(computeRelativeStopDrag(stopOrigin, 323, true)).toBe(50);
       expect(projectPointToRadialStopPercent(240, 160, 320, { clamp: true })).toBe(50);
+    });
+  });
+
+  describe('intermediate arithmetic overflow guards, finite SVG coordinates, and extent fallback resolution', () => {
+    it('prevents intermediate Infinity overflow in rounding, arithmetic mean, and unit conversions', () => {
+      // roundTo2Decimals must never overflow `value * 100` for large finite numbers
+      expect(roundTo2Decimals(1e308)).toBe(1e308);
+      expect(roundTo2Decimals(-1e308)).toBe(-1e308);
+      expect(roundTo2Decimals(Number.MAX_VALUE)).toBe(Number.MAX_VALUE);
+      expect(roundTo2Decimals(70.714)).toBe(70.71);
+      expect(roundTo2Decimals(Number.POSITIVE_INFINITY)).toBe(0);
+
+      // safeArithmeticMean must avoid `(a + b) / 2` overflow
+      expect(safeArithmeticMean(1e308, 1e308)).toBe(1e308);
+      expect(safeArithmeticMean(Number.MAX_VALUE, Number.MAX_VALUE)).toBe(Number.MAX_VALUE);
+      expect(safeArithmeticMean(100, 50)).toBe(75);
+      expect(safeArithmeticMean(Number.POSITIVE_INFINITY, 50)).toBeNull();
+
+      // Unit conversions must reject intermediate overflow (`1e307 * 96`, `(1e308 / 100) * 320`, `(1e308 / 10) * 100`)
+      expect(resolveLengthToCssPx(length(1e307, 'in'))).toBeNull();
+      expect(resolveLengthPercentageToCssPx(percentage(1e308), 320)).toBeNull();
+      expect(resolveLengthPercentageToCssPx(percentage(1e308), 50)).toBe(5e307);
+
+      expect(convertLengthToPxExact(length(1e307, 'in'))).toBeNull();
+      expect(convertEllipseRadiusUnitExact(length(1e308, 'px'), '%', 10)).toBeNull();
+      expect(convertEllipseRadiusUnitExact(percentage(1e308), 'px', 320)).toBeNull();
+
+      // Finiteness model guards
+      expect(
+        isFiniteRadialSize(circleRadialRadiusSize(length(Number.POSITIVE_INFINITY, 'px'))),
+      ).toBe(false);
+      expect(isFiniteRadialSize(circleRadialRadiusSize(length(-1, 'px')))).toBe(false);
+      expect(
+        isFiniteRadialSize(ellipseRadialRadiiSize(percentage(50), percentage(Number.NaN))),
+      ).toBe(false);
+      expect(
+        isFiniteGradientPosition(
+          gradientPosition(
+            positionValue(percentage(Number.POSITIVE_INFINITY)),
+            positionValue(percentage(50)),
+          ),
+        ),
+      ).toBe(false);
+    });
+
+    it('classifies absolute-length and percentage overflows as non-finite rather than unsupported-unit', () => {
+      // Position axis overflows
+      const pctPosOverflow = resolveRadialPositionAxis(positionValue(percentage(1e308)), 320, 'x');
+      expect(pctPosOverflow.localPx).toBeNull();
+      expect(pctPosOverflow.unsupportedUnit).toBeNull();
+
+      const inPosOverflow = resolveRadialPositionAxis(positionValue(length(1e307, 'in')), 320, 'x');
+      expect(inPosOverflow.localPx).toBeNull();
+      expect(inPosOverflow.unsupportedUnit).toBeNull();
+
+      const pxToPctOverflow = resolveRadialPositionAxis(
+        positionValue(length(1e308, 'px')),
+        10,
+        'x',
+      );
+      expect(pxToPctOverflow.localPx).toBe(1e308);
+      expect(pxToPctOverflow.exactPercent).toBeNull();
+      expect(pxToPctOverflow.canExactConvertToPercent).toBe(false);
+
+      // Circle radius `1e307in` overflows to Infinity -> reason must be 'non-finite', NOT 'unsupported-unit'
+      const circleOverflow = computeRadialGeometry(
+        makeRadial({ shape: 'circle', size: circleRadialRadiusSize(length(1e307, 'in')) }),
+        box16x9,
+        stageW,
+        stageH,
+      );
+      expect(circleOverflow.calculable).toBe(false);
+      if (circleOverflow.calculable) {
+        throw new Error('Expected circleOverflow to be uncalculable');
+      }
+      expect(circleOverflow.reason).toBe('non-finite');
+      expect(circleOverflow.unsupportedUnits).toEqual([]);
+
+      // Ellipse percentage radius `1e308%` on 320px width -> 'non-finite', NOT 'unsupported-unit'
+      const ellipseOverflow = computeRadialGeometry(
+        makeRadial({
+          shape: 'ellipse',
+          size: ellipseRadialRadiiSize(percentage(1e308), percentage(50)),
+        }),
+        box16x9,
+        stageW,
+        stageH,
+      );
+      expect(ellipseOverflow.calculable).toBe(false);
+      if (ellipseOverflow.calculable) {
+        throw new Error('Expected ellipseOverflow to be uncalculable');
+      }
+      expect(ellipseOverflow.reason).toBe('non-finite');
+      expect(ellipseOverflow.unsupportedUnits).toEqual([]);
+
+      // Farthest-corner with finite center at 1.5e308px -> dxMax * SQRT2 (> 1.797e308) overflows to Infinity -> 'non-finite'
+      const cornerOverflow = computeRadialGeometry(
+        makeRadial({
+          shape: 'ellipse',
+          size: radialExtentSize('farthest-corner'),
+          position: gradientPosition(
+            positionValue(length(1.5e308, 'px')),
+            positionValue(percentage(50)),
+          ),
+        }),
+        box16x9,
+        stageW,
+        stageH,
+      );
+      expect(cornerOverflow.calculable).toBe(false);
+      if (cornerOverflow.calculable) {
+        throw new Error('Expected cornerOverflow to be uncalculable');
+      }
+      expect(cornerOverflow.reason).toBe('non-finite');
+    });
+
+    it('uses overflow-safe arithmetic mean on Ellipse -> Circle and surfaces fallback-extent on overflow', () => {
+      // Large finite px values whose sum overflows `(a + b) / 2` still compute an exact finite mean
+      const largePx = convertCustomRadialSizeForShape(
+        ellipseRadialRadiiSize(length(1e308, 'px'), length(1e308, 'px')),
+        'circle',
+        320,
+        180,
+      );
+      expect(largePx).toEqual({
+        size: { kind: 'length', radius: { value: 1e308, unit: 'px' } },
+        conversionKind: 'exact',
+      });
+
+      // Same relative unit with large finite values preserves unit without overflowing mean
+      const largeRem = convertCustomRadialSizeForShape(
+        ellipseRadialRadiiSize(length(1e308, 'rem'), length(1e308, 'rem')),
+        'circle',
+        320,
+        180,
+      );
+      expect(largeRem).toEqual({
+        size: { kind: 'length', radius: { value: 1e308, unit: 'rem' } },
+        conversionKind: 'preserved-unit',
+      });
+
+      // Overflowed % radius -> Circle cannot resolve px -> returns fallback-extent (never Infinitypx)
+      const overflowPct = convertCustomRadialSizeForShape(
+        ellipseRadialRadiiSize(percentage(1e308), percentage(50)),
+        'circle',
+        320,
+        180,
+      );
+      expect(overflowPct).toEqual({
+        size: { kind: 'extent', extent: 'farthest-corner' },
+        conversionKind: 'fallback-extent',
+      });
+
+      // Overflowed absolute length mixed with px -> fallback-extent
+      const overflowIn = convertCustomRadialSizeForShape(
+        ellipseRadialRadiiSize(length(1e307, 'in'), length(100, 'px')),
+        'circle',
+        320,
+        180,
+      );
+      expect(overflowIn).toEqual({
+        size: { kind: 'extent', extent: 'farthest-corner' },
+        conversionKind: 'fallback-extent',
+      });
+    });
+
+    it('returns null / fallback-replace when Extent -> Custom cannot resolve finite effective radii', () => {
+      // Overflow on `(rx / previewWidth) * 100`
+      expect(convertExtentToCustomSize('ellipse', 1e308, 100, 10, 100)).toBeNull();
+      // Invalid preview width must return null instead of silently assuming 100px
+      expect(convertExtentToCustomSize('ellipse', 100, 100, 0, 100)).toBeNull();
+
+      // Relative-unit center prevents resolving effective Extent radius
+      const relExtent = resolveExtentToCustomConversion(
+        makeRadial({
+          shape: 'ellipse',
+          size: radialExtentSize('farthest-corner'),
+          position: gradientPosition(
+            positionValue(length(10, 'rem')),
+            positionValue(percentage(50)),
+          ),
+        }),
+        320,
+        180,
+      );
+      expect(relExtent.conversionKind).toBe('fallback-replace');
+      if (relExtent.conversionKind !== 'fallback-replace') {
+        throw new Error('Expected fallback-replace');
+      }
+      expect(relExtent.reason).toBe('unsupported-unit');
+      expect(relExtent.unsupportedUnits).toEqual(['rem']);
+      expect(relExtent.replacementSize).toEqual(
+        ellipseRadialRadiiSize(percentage(50), percentage(50)),
+      );
+
+      // Circle Extent with relative-unit center suggests px replacement
+      const relCircleExtent = resolveExtentToCustomConversion(
+        makeRadial({
+          shape: 'circle',
+          size: radialExtentSize('closest-side'),
+          position: gradientPosition(positionValue(length(5, 'em')), positionValue(percentage(50))),
+        }),
+        320,
+        180,
+      );
+      expect(relCircleExtent.conversionKind).toBe('fallback-replace');
+      if (relCircleExtent.conversionKind !== 'fallback-replace') {
+        throw new Error('Expected fallback-replace for circle');
+      }
+      expect(relCircleExtent.replacementSize).toEqual(circleRadialRadiusSize(length(90, 'px')));
+
+      // Finite extent radius `1e308px` on small `10px` box overflows `(rx / w) * 100` (> Number.MAX_VALUE)
+      const overflowExtent = resolveExtentToCustomConversion(
+        makeRadial({
+          shape: 'ellipse',
+          size: radialExtentSize('farthest-side'),
+          position: gradientPosition(
+            positionValue(length(1e308, 'px')),
+            positionValue(percentage(50)),
+          ),
+        }),
+        10,
+        10,
+      );
+      expect(overflowExtent.conversionKind).toBe('fallback-replace');
+      if (overflowExtent.conversionKind !== 'fallback-replace') {
+        throw new Error('Expected fallback-replace on percent overflow');
+      }
+      expect(overflowExtent.reason).toBe('non-finite');
+    });
+
+    it('keeps snapping, relative drags, and SVG handle layout coordinates strictly finite for extreme finite inputs', () => {
+      expect(Number.isFinite(snapRadialCenterPercent(Number.MAX_VALUE, 5))).toBe(true);
+      expect(Number.isFinite(snapRadialRadiusValue(Number.MAX_VALUE, 10))).toBe(true);
+      expect(projectPointToRadialStopPercent(0, 1e-308, 100, { clamp: true })).toBe(100);
+      expect(projectPointToRadialStopPercent(0, 1e-308, -100, { clamp: true })).toBe(0);
+
+      expect(
+        Number.isFinite(
+          computeRelativeRadiusDrag(
+            { startClientCoord: 200, startRadiusPx: 1e308, axisPreviewSize: 10, targetUnit: '%' },
+            100,
+            false,
+          ),
+        ),
+      ).toBe(true);
+      expect(
+        computeRelativeStopDrag(
+          { startClientX: 200, startPercent: 50, startRxPx: 1e-308 },
+          250,
+          false,
+        ),
+      ).toBe(100);
+      expect(
+        computeRelativeStopDrag(
+          { startClientX: 200, startPercent: 50, startRxPx: 1e-308 },
+          150,
+          false,
+        ),
+      ).toBe(0);
+
+      // Huge finite radius (1e308px) + stop percents whose `rx * (percent / 100)` overflows to ±Infinity
+      const hugeGeom = computeRadialGeometry(
+        makeRadial({
+          shape: 'ellipse',
+          size: ellipseRadialRadiiSize(length(1e308, 'px'), length(1e308, 'px')),
+        }),
+        box16x9,
+        stageW,
+        stageH,
+      );
+      expect(hugeGeom.calculable).toBe(true);
+      if (!hugeGeom.calculable) {
+        throw new Error('Expected hugeGeom to be calculable');
+      }
+
+      const layout = computeRadialHandleLayout(
+        hugeGeom,
+        stageW,
+        stageH,
+        makeStops([-200, 0, 100, 200]),
+        'stop-4',
+      );
+
+      // Every emitted SVG coordinate must be strictly finite and bounded to stage for rays/handles
+      const points = [
+        layout.centerHandle.point,
+        layout.radiusXHandle.truePoint,
+        layout.radiusXHandle.handlePoint,
+        layout.stopRayStart,
+        layout.stopRayEnd,
+        ...(layout.radiusYHandle
+          ? [layout.radiusYHandle.truePoint, layout.radiusYHandle.handlePoint]
+          : []),
+        ...(layout.stopHitLineStart ? [layout.stopHitLineStart] : []),
+        ...(layout.stopHitLineEnd ? [layout.stopHitLineEnd] : []),
+        ...layout.stopHandles.flatMap((s) => [s.rayPoint, s.handlePoint]),
+      ];
+      for (const pt of points) {
+        expect(Number.isFinite(pt.x)).toBe(true);
+        expect(Number.isFinite(pt.y)).toBe(true);
+      }
+      expect(layout.stopRayEnd.x).toBe(stageW);
+
+      // +200% stop overflow (+Infinity) must clamp to RIGHT edge, and -200% (-Infinity) to LEFT edge
+      const negOverflowStop = layout.stopHandles.find((s) => s.id === 'stop-1');
+      const posOverflowStop = layout.stopHandles.find((s) => s.id === 'stop-4');
+      if (!negOverflowStop || !posOverflowStop) {
+        throw new Error('Expected overflow stop handles');
+      }
+      expect(negOverflowStop.clampDirection).toBe('left');
+      expect(negOverflowStop.handlePoint.x).toBe(layout.metrics.stagePadding);
+      expect(posOverflowStop.clampDirection).toBe('right');
+      expect(posOverflowStop.handlePoint.x).toBe(stageW - layout.metrics.stagePadding);
+
+      // Repeating guide must also stay strictly finite & stage-clamped for extreme radii / overflowed stops
+      const extremeRepeat = computeRadialRepeatingGuide(
+        hugeGeom,
+        { startPercent: -200, endPercent: 200, isDegenerate: false },
+        stageW,
+        stageH,
+      );
+      expect(extremeRepeat).not.toBeNull();
+      if (extremeRepeat === null) {
+        throw new Error('Expected finite repeating guide layout');
+      }
+      expect(extremeRepeat.startX).toBe(0);
+      expect(extremeRepeat.endX).toBe(stageW);
+      expect(Number.isFinite(extremeRepeat.y)).toBe(true);
+      expect(extremeRepeat.showRing).toBe(false);
+      expect(Number.isFinite(extremeRepeat.ringRx)).toBe(true);
+      expect(Number.isFinite(extremeRepeat.ringRy)).toBe(true);
+
+      // Normal repeating guide computes exact cycle boundary ring
+      const normalGeom = computeRadialGeometry(
+        makeRadial({
+          shape: 'ellipse',
+          size: ellipseRadialRadiiSize(length(100, 'px'), length(60, 'px')),
+        }),
+        box16x9,
+        stageW,
+        stageH,
+      );
+      if (!normalGeom.calculable) {
+        throw new Error('Expected normalGeom to be calculable');
+      }
+      const normalRepeat = computeRadialRepeatingGuide(
+        normalGeom,
+        { startPercent: 0, endPercent: 40, isDegenerate: false },
+        stageW,
+        stageH,
+      );
+      expect(normalRepeat).toEqual({
+        startX: 240,
+        endX: 280,
+        y: 200,
+        showRing: true,
+        ringRx: 40,
+        ringRy: 24,
+      });
     });
   });
 });

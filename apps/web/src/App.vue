@@ -24,7 +24,11 @@ import UiColorEditorPanel, {
   type ColorPickerEventMeta,
 } from './components/ui/UiColorEditorPanel.vue';
 import { useGestureTransactions } from './composables/useGestureTransactions.ts';
-import { useGradientState } from './composables/useGradientState.ts';
+import {
+  useGradientState,
+  type RadialFallbackOptions,
+  type RadialFallbackPrompt,
+} from './composables/useGradientState.ts';
 import { formatColorCss } from './lib/color-adapter.ts';
 import {
   resolveLinearAngleDegrees,
@@ -94,6 +98,7 @@ const cssOutputMode = ref<CssOutputMode>('declaration');
 const mobileTab = ref<MobileTab>('gradient');
 const isMobileViewport = ref(false);
 const previewRect = ref<Rect2D>({ x: 0, y: 0, width: 0, height: 0 });
+const radialFallbackPrompt = ref<RadialFallbackPrompt | null>(null);
 
 const copyStatus = ref<'idle' | 'copied' | 'fallback'>('idle');
 const copyMessage = ref('');
@@ -128,6 +133,10 @@ watch(showGuide, (visible) => {
   if (!visible) {
     gestureTracker.runDiscrete(() => commitPending(undefined, 'hide-guide'));
   }
+});
+
+watch(gradient, () => {
+  radialFallbackPrompt.value = null;
 });
 
 const effectiveLinearAngle = computed(() => {
@@ -198,6 +207,7 @@ function handleSelectKind(kind: GradientKind): void {
   if (gradient.value.kind === kind || kind === 'conic') {
     return;
   }
+  radialFallbackPrompt.value = null;
   colorEditorRef.value?.flushPending();
   gestureTracker.runDiscrete(() => setKind(kind));
 }
@@ -218,37 +228,81 @@ function handleAngleDiscreteUpdate(degrees: number): void {
   gestureTracker.runDiscrete(() => setAngleDegrees(degrees, { commit: true }));
 }
 
-function handleRadialShapeChange(shape: RadialShape): void {
-  gestureTracker.runDiscrete(() =>
-    setRadialShape(shape, {
-      width: previewRect.value.width,
-      height: previewRect.value.height,
-    }),
+function handleRadialShapeChange(shape: RadialShape, options?: RadialFallbackOptions): void {
+  const result = gestureTracker.runDiscrete(() =>
+    setRadialShape(
+      shape,
+      {
+        width: previewRect.value.width,
+        height: previewRect.value.height,
+      },
+      options,
+    ),
   );
+  if (
+    !result.ok &&
+    result.conversionKind === 'fallback-extent' &&
+    result.fallbackReplacementSize !== undefined
+  ) {
+    radialFallbackPrompt.value = {
+      kind: 'shape-to-circle',
+      conversionKind: 'fallback-extent',
+      targetShape: shape,
+      replacementSize: result.fallbackReplacementSize,
+    };
+    return;
+  }
+  radialFallbackPrompt.value = null;
 }
 
 function handleRadialExtentChange(extent: RadialExtent): void {
+  radialFallbackPrompt.value = null;
   gestureTracker.runDiscrete(() => setRadialExtent(extent));
 }
 
-function handleRadialCustomSizeSelect(): void {
-  gestureTracker.runDiscrete(() =>
-    setRadialCustomMode({
-      width: previewRect.value.width,
-      height: previewRect.value.height,
-    }),
+function handleRadialCustomSizeSelect(options?: RadialFallbackOptions): void {
+  const result = gestureTracker.runDiscrete(() =>
+    setRadialCustomMode(
+      {
+        width: previewRect.value.width,
+        height: previewRect.value.height,
+      },
+      options,
+    ),
   );
+  if (
+    !result.ok &&
+    result.conversionKind === 'fallback-replace' &&
+    result.fallbackReplacementSize !== undefined
+  ) {
+    radialFallbackPrompt.value = {
+      kind: 'extent-to-custom',
+      conversionKind: 'fallback-replace',
+      reason: result.fallbackReason ?? 'non-finite',
+      unsupportedUnits: result.fallbackUnsupportedUnits ?? [],
+      replacementSize: result.fallbackReplacementSize,
+    };
+    return;
+  }
+  radialFallbackPrompt.value = null;
+}
+
+function handleDismissRadialFallbackPrompt(): void {
+  radialFallbackPrompt.value = null;
 }
 
 function handleRadialSizeDiscreteUpdate(size: RadialSize): void {
+  radialFallbackPrompt.value = null;
   gestureTracker.runDiscrete(() => setRadialSize(size, { commit: true }));
 }
 
 function handleRadialPositionAxisDiscreteUpdate(axis: 'x' | 'y', percent: number): void {
+  radialFallbackPrompt.value = null;
   gestureTracker.runDiscrete(() => setRadialPositionAxisPercent(axis, percent, { commit: true }));
 }
 
 function handleRadialPositionReset(): void {
+  radialFallbackPrompt.value = null;
   gestureTracker.runDiscrete(() => resetRadialPosition());
 }
 
@@ -572,6 +626,7 @@ async function handleCopyCss(): Promise<void> {
                 :kind="gradient.kind"
                 :angle-degrees="effectiveLinearAngle"
                 :radial-gradient="activeRadialGradient"
+                :radial-fallback-prompt="radialFallbackPrompt"
                 :preview-width="previewRect.width"
                 :preview-height="previewRect.height"
                 :repeating="gradient.repeating"
@@ -582,6 +637,7 @@ async function handleCopyCss(): Promise<void> {
                 @update:radial-shape="handleRadialShapeChange"
                 @update:radial-extent="handleRadialExtentChange"
                 @select:radial-custom-size="handleRadialCustomSizeSelect"
+                @dismiss:radial-fallback-prompt="handleDismissRadialFallbackPrompt"
                 @update:radial-size="handleRadialSizeDiscreteUpdate"
                 @update:radial-position-axis-percent="handleRadialPositionAxisDiscreteUpdate"
                 @reset:radial-position="handleRadialPositionReset"

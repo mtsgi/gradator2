@@ -15,12 +15,17 @@ import {
 } from '@gradator/core';
 import { RotateCcw } from '@lucide/vue';
 import { computed } from 'vue';
+import type {
+  RadialFallbackOptions,
+  RadialFallbackPrompt,
+} from '../../composables/useGradientState.ts';
 import { normalizeZero } from '../../lib/color-adapter.ts';
 import {
   convertEllipseRadiusUnitExact,
   convertLengthToPxExact,
   createReplacementCirclePxRadius,
   formatLengthPercentageDisplay,
+  isAbsoluteLengthUnit,
   isSameCenterPositionPercent,
   resolveEffectiveRadialShape,
   resolveEffectiveRadialSize,
@@ -33,14 +38,18 @@ interface RadialInspectorControlsProps {
   gradient: RadialGradient;
   previewWidth: number;
   previewHeight: number;
+  fallbackPrompt?: RadialFallbackPrompt | null;
 }
 
-const props = defineProps<RadialInspectorControlsProps>();
+const props = withDefaults(defineProps<RadialInspectorControlsProps>(), {
+  fallbackPrompt: null,
+});
 
 const emit = defineEmits<{
-  'update:shape': [shape: RadialShape];
+  'update:shape': [shape: RadialShape, options?: RadialFallbackOptions];
   'update:extent': [extent: RadialExtent];
-  'select:customSize': [];
+  'select:customSize': [options?: RadialFallbackOptions];
+  'dismiss:fallbackPrompt': [];
   'update:size': [size: RadialSize];
   'update:positionAxisPercent': [axis: 'x' | 'y', percent: number];
   'reset:position': [];
@@ -105,6 +114,16 @@ const ellipseYExactPct = computed(() =>
     : null,
 );
 
+function formatReplacementSizeLabel(size: RadialSize): string {
+  if (size.kind === 'extent') {
+    return size.extent;
+  }
+  if (size.kind === 'length') {
+    return formatLengthPercentageDisplay(size.radius);
+  }
+  return `${formatLengthPercentageDisplay(size.x)} ${formatLengthPercentageDisplay(size.y)}`;
+}
+
 function handleSizeModeChange(nextValue: string): void {
   if (nextValue === 'custom') {
     emit('select:customSize');
@@ -121,6 +140,9 @@ function handleSizeModeChange(nextValue: string): void {
 }
 
 function handleCircleRadiusUpdate(nextPx: number): void {
+  if (!Number.isFinite(nextPx)) {
+    return;
+  }
   const safeValue = normalizeZero(Math.max(0, nextPx));
   emit('update:size', circleRadialRadiusSize(length(safeValue, 'px')));
 }
@@ -155,7 +177,7 @@ function emitEllipseAxisUpdate(axis: 'x' | 'y', nextValue: LengthPercentage): vo
 
 function handleEllipseNumberUpdate(axis: 'x' | 'y', value: number): void {
   const current = ellipseCustomSize.value;
-  if (!current) {
+  if (!current || !Number.isFinite(value)) {
     return;
   }
   const axisVal = axis === 'x' ? current.x : current.y;
@@ -222,6 +244,40 @@ function handleReplaceEllipseAxisWithPercent(axis: 'x' | 'y'): void {
           Circle
         </button>
       </div>
+
+      <div
+        v-if="fallbackPrompt?.kind === 'shape-to-circle'"
+        class="radial-controls__fallback-notice"
+        role="status"
+        data-testid="radial-shape-fallback-notice"
+      >
+        <p class="radial-controls__fallback-text">
+          自動換算できない単位または範囲外の半径を含むため、そのまま
+          {{ fallbackPrompt.targetShape === 'circle' ? 'Circle' : 'Ellipse' }}
+          へ変換できません。現在の半径を保持しています。
+        </p>
+        <div class="radial-controls__fallback-actions">
+          <button
+            type="button"
+            class="ui-button ui-button--compact radial-controls__raw-action"
+            data-testid="radial-shape-fallback-confirm"
+            @click="
+              emit('update:shape', fallbackPrompt.targetShape, { allowFallbackReplace: true })
+            "
+          >
+            {{ formatReplacementSizeLabel(fallbackPrompt.replacementSize) }} に置き換えて
+            {{ fallbackPrompt.targetShape === 'circle' ? 'Circle' : 'Ellipse' }} へ切替
+          </button>
+          <button
+            type="button"
+            class="ui-button ui-button--ghost ui-button--compact radial-controls__raw-action"
+            data-testid="radial-shape-fallback-cancel"
+            @click="emit('dismiss:fallbackPrompt')"
+          >
+            キャンセル
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Center Position -->
@@ -265,7 +321,13 @@ function handleReplaceEllipseAxisWithPercent(axis: 'x' | 'y'): void {
               % へ換算
             </button>
             <template v-else>
-              <span class="radial-controls__raw-note">相対単位（自動換算不可）</span>
+              <span class="radial-controls__raw-note">
+                {{
+                  posX.unsupportedUnit !== null
+                    ? '相対単位（自動換算不可）'
+                    : '自動換算不可（値が範囲外または未確定）'
+                }}
+              </span>
               <button
                 type="button"
                 class="ui-button ui-button--compact radial-controls__raw-action"
@@ -302,7 +364,13 @@ function handleReplaceEllipseAxisWithPercent(axis: 'x' | 'y'): void {
               % へ換算
             </button>
             <template v-else>
-              <span class="radial-controls__raw-note">相対単位（自動換算不可）</span>
+              <span class="radial-controls__raw-note">
+                {{
+                  posY.unsupportedUnit !== null
+                    ? '相対単位（自動換算不可）'
+                    : '自動換算不可（値が範囲外または未確定）'
+                }}
+              </span>
               <button
                 type="button"
                 class="ui-button ui-button--compact radial-controls__raw-action"
@@ -335,6 +403,43 @@ function handleReplaceEllipseAxisWithPercent(axis: 'x' | 'y'): void {
         aria-label="Radial サイズ方式"
         @update:model-value="handleSizeModeChange"
       />
+
+      <div
+        v-if="fallbackPrompt?.kind === 'extent-to-custom'"
+        class="radial-controls__fallback-notice"
+        role="status"
+        data-testid="radial-custom-fallback-notice"
+      >
+        <p class="radial-controls__fallback-text">
+          <template v-if="fallbackPrompt.unsupportedUnits.length > 0">
+            相対単位（{{
+              fallbackPrompt.unsupportedUnits.join(', ')
+            }}）を含むため現在の実効半径を算出できません。元の Extent を保持しています。
+          </template>
+          <template v-else>
+            現在の設定では実効半径を算出できないため、そのまま Custom へ変換できません。元の Extent
+            を保持しています。
+          </template>
+        </p>
+        <div class="radial-controls__fallback-actions">
+          <button
+            type="button"
+            class="ui-button ui-button--compact radial-controls__raw-action"
+            data-testid="radial-custom-fallback-confirm"
+            @click="emit('select:customSize', { allowFallbackReplace: true })"
+          >
+            {{ formatReplacementSizeLabel(fallbackPrompt.replacementSize) }} で Custom へ置き換え
+          </button>
+          <button
+            type="button"
+            class="ui-button ui-button--ghost ui-button--compact radial-controls__raw-action"
+            data-testid="radial-custom-fallback-cancel"
+            @click="emit('dismiss:fallbackPrompt')"
+          >
+            キャンセル
+          </button>
+        </div>
+      </div>
 
       <!-- Custom Circle Radius -->
       <div
@@ -374,7 +479,13 @@ function handleReplaceEllipseAxisWithPercent(axis: 'x' | 'y'): void {
             px へ換算
           </button>
           <template v-else>
-            <span class="radial-controls__raw-note">相対単位（自動換算不可・そのまま保持中）</span>
+            <span class="radial-controls__raw-note">
+              {{
+                isAbsoluteLengthUnit(circleCustomSize.radius.unit)
+                  ? '自動換算不可（値が範囲外・そのまま保持中）'
+                  : '相対単位（自動換算不可・そのまま保持中）'
+              }}
+            </span>
             <button
               type="button"
               class="ui-button ui-button--compact radial-controls__raw-action"
@@ -465,7 +576,13 @@ function handleReplaceEllipseAxisWithPercent(axis: 'x' | 'y'): void {
               </button>
             </div>
             <template v-else>
-              <span class="radial-controls__raw-note">相対単位（自動換算不可）</span>
+              <span class="radial-controls__raw-note">
+                {{
+                  isAbsoluteLengthUnit(ellipseCustomSize.x.unit)
+                    ? '自動換算不可（値が範囲外または未確定）'
+                    : '相対単位（自動換算不可）'
+                }}
+              </span>
               <button
                 type="button"
                 class="ui-button ui-button--compact radial-controls__raw-action"
@@ -550,7 +667,13 @@ function handleReplaceEllipseAxisWithPercent(axis: 'x' | 'y'): void {
               </button>
             </div>
             <template v-else>
-              <span class="radial-controls__raw-note">相対単位（自動換算不可）</span>
+              <span class="radial-controls__raw-note">
+                {{
+                  isAbsoluteLengthUnit(ellipseCustomSize.y.unit)
+                    ? '自動換算不可（値が範囲外または未確定）'
+                    : '相対単位（自動換算不可）'
+                }}
+              </span>
               <button
                 type="button"
                 class="ui-button ui-button--compact radial-controls__raw-action"
@@ -711,6 +834,30 @@ function handleReplaceEllipseAxisWithPercent(axis: 'x' | 'y'): void {
 .radial-controls__unit-btn[aria-pressed='true'] {
   background-color: var(--color-control);
   color: var(--color-text);
+}
+
+.radial-controls__fallback-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-subtle);
+  min-width: 0;
+}
+
+.radial-controls__fallback-text {
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--color-warning);
+  line-height: 1.4;
+}
+
+.radial-controls__fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
 }
 
 .radial-controls__raw-box {

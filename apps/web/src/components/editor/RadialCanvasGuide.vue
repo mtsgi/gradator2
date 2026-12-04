@@ -32,11 +32,13 @@ import {
 import {
   computeRadialGeometry,
   computeRadialHandleLayout,
+  computeRadialRepeatingGuide,
   computeRelativeCenterDrag,
   computeRelativeRadiusDrag,
   computeRelativeStopDrag,
   convertExtentToCustomSize,
   projectPointToRadialStopPercent,
+  RADIAL_MAX_SVG_ELLIPSE_RADIUS,
   roundTo2Decimals,
   snapRadialRadiusValue,
   type CenterDragOrigin,
@@ -179,35 +181,26 @@ const colorStopColorMap = computed(() => {
 
 const showEndingEllipse = computed(() => {
   const geom = geometry.value;
-  return geom.calculable && !geom.isDegenerate && !geom.isExtremeRadius;
+  return (
+    geom.calculable &&
+    !geom.isDegenerate &&
+    !geom.isExtremeRadius &&
+    Math.abs(geom.center.x) <= RADIAL_MAX_SVG_ELLIPSE_RADIUS &&
+    Math.abs(geom.center.y) <= RADIAL_MAX_SVG_ELLIPSE_RADIUS
+  );
 });
 
 const repeatingGuide = computed(() => {
   const geom = geometry.value;
-  if (
-    !props.repeating ||
-    !props.repeatingPeriod ||
-    props.repeatingPeriod.isDegenerate ||
-    !geom.calculable ||
-    !geom.canEditStopsOnCanvas
-  ) {
+  if (!props.repeating || !geom.calculable) {
     return null;
   }
-  const startX = geom.center.x + geom.rx * (props.repeatingPeriod.startPercent / 100);
-  const endX = geom.center.x + geom.rx * (props.repeatingPeriod.endPercent / 100);
-  const showRing =
-    !geom.isExtremeRadius &&
-    props.repeatingPeriod.endPercent > 0 &&
-    props.repeatingPeriod.endPercent < 100;
-  const ringFactor = props.repeatingPeriod.endPercent / 100;
-  return {
-    startX,
-    endX,
-    y: geom.center.y,
-    showRing,
-    ringRx: geom.rx * ringFactor,
-    ringRy: geom.ry * ringFactor,
-  };
+  return computeRadialRepeatingGuide(
+    geom,
+    props.repeatingPeriod,
+    props.stageWidth,
+    props.stageHeight,
+  );
 });
 
 const centerAriaValueText = computed(() => {
@@ -477,12 +470,6 @@ function handleRadiusPointerDown(axis: 'x' | 'y', event: PointerEvent): void {
   if (!canDrag) {
     return;
   }
-  event.preventDefault();
-
-  const target = event.currentTarget as Element;
-  const captureEl = svgRef.value ?? target;
-  const captured = setCaptureSafely(captureEl, event.pointerId);
-  focusWithoutScroll(target);
 
   const shape = geom.effectiveShape;
   let targetUnit: '%' | 'px' = shape === 'circle' ? 'px' : '%';
@@ -495,13 +482,38 @@ function handleRadiusPointerDown(axis: 'x' | 'y', event: PointerEvent): void {
       untouchedEllipseOtherAxis = axis === 'x' ? geom.effectiveSize.y : geom.effectiveSize.x;
     } else {
       // Transitioning from Extent -> Custom for Ellipse: snapshot untouched axis in % with 2-decimal precision
+      const converted = convertExtentToCustomSize(
+        'ellipse',
+        geom.rx,
+        geom.ry,
+        props.previewRect.width,
+        props.previewRect.height,
+      );
+      if (converted === null || !isEllipseRadialRadiiSize(converted)) {
+        return;
+      }
       targetUnit = '%';
-      const otherPx = axis === 'x' ? geom.ry : geom.rx;
-      const otherBoxSize = axis === 'x' ? props.previewRect.height : props.previewRect.width;
-      const otherPct = otherBoxSize > 0 ? roundTo2Decimals((otherPx / otherBoxSize) * 100) : 50;
-      untouchedEllipseOtherAxis = percentage(Math.max(0, otherPct));
+      untouchedEllipseOtherAxis = axis === 'x' ? converted.y : converted.x;
+    }
+  } else if (isRadialExtentSize(geom.effectiveSize)) {
+    const converted = convertExtentToCustomSize(
+      'circle',
+      geom.rx,
+      geom.ry,
+      props.previewRect.width,
+      props.previewRect.height,
+    );
+    if (converted === null) {
+      return;
     }
   }
+
+  event.preventDefault();
+
+  const target = event.currentTarget as Element;
+  const captureEl = svgRef.value ?? target;
+  const captured = setCaptureSafely(captureEl, event.pointerId);
+  focusWithoutScroll(target);
 
   const origin: RadiusDragOrigin = {
     startClientCoord: axis === 'x' ? event.clientX : event.clientY,
@@ -562,24 +574,27 @@ function handleRadiusKeyDown(axis: 'x' | 'y', event: KeyboardEvent): void {
     return;
   }
 
-  event.preventDefault();
   const shape = geom.effectiveShape;
 
   let nextSize: RadialSize;
   if (shape === 'circle') {
     const step = event.shiftKey ? 10 : 1;
     const basePx = geom.rx;
-    const nextPx =
-      direction === 'home' ? 0 : snapRadialRadiusValue(Math.max(0, basePx + direction * step), 1);
+    const candidate = basePx + direction * step;
+    if (direction !== 'home' && !Number.isFinite(candidate)) {
+      return;
+    }
+    const nextPx = direction === 'home' ? 0 : snapRadialRadiusValue(Math.max(0, candidate), 1);
     nextSize = circleRadialRadiusSize(length(nextPx, 'px'));
   } else if (isEllipseRadialRadiiSize(geom.effectiveSize)) {
     const activeVal = axis === 'x' ? geom.effectiveSize.x : geom.effectiveSize.y;
     const isPx = activeVal.unit === 'px';
     const step = isPx ? (event.shiftKey ? 10 : 1) : event.shiftKey ? 5 : 1;
-    const nextVal =
-      direction === 'home'
-        ? 0
-        : snapRadialRadiusValue(Math.max(0, activeVal.value + direction * step), 1);
+    const candidate = activeVal.value + direction * step;
+    if (direction !== 'home' && !Number.isFinite(candidate)) {
+      return;
+    }
+    const nextVal = direction === 'home' ? 0 : snapRadialRadiusValue(Math.max(0, candidate), 1);
     const updatedAxis: LengthPercentage = isPx ? length(nextVal, 'px') : percentage(nextVal);
     nextSize =
       axis === 'x'
@@ -589,12 +604,16 @@ function handleRadiusKeyDown(axis: 'x' | 'y', event: KeyboardEvent): void {
     const step = event.shiftKey ? 5 : 1;
     const axisSizePx = axis === 'x' ? props.previewRect.width : props.previewRect.height;
     const currentPx = axis === 'x' ? geom.rx : geom.ry;
-    const currentPct = axisSizePx > 0 ? (currentPx / axisSizePx) * 100 : 50;
-    const nextPct =
-      direction === 'home'
-        ? 0
-        : snapRadialRadiusValue(Math.max(0, currentPct + direction * step), 1);
-    nextSize = convertExtentToCustomSize(
+    const currentPct = axisSizePx > 0 ? (currentPx / axisSizePx) * 100 : Number.NaN;
+    if (!Number.isFinite(currentPct)) {
+      return;
+    }
+    const candidate = currentPct + direction * step;
+    if (direction !== 'home' && !Number.isFinite(candidate)) {
+      return;
+    }
+    const nextPct = direction === 'home' ? 0 : snapRadialRadiusValue(Math.max(0, candidate), 1);
+    const converted = convertExtentToCustomSize(
       'ellipse',
       geom.rx,
       geom.ry,
@@ -602,8 +621,13 @@ function handleRadiusKeyDown(axis: 'x' | 'y', event: KeyboardEvent): void {
       props.previewRect.height,
       { axis, value: percentage(nextPct) },
     );
+    if (converted === null) {
+      return;
+    }
+    nextSize = converted;
   }
 
+  event.preventDefault();
   const gestureId = createGestureId();
   emit('update:radius', axis, nextSize, gestureId);
   emit('commit:radius', axis, nextSize, gestureId);
@@ -748,6 +772,9 @@ function processPointerMove(event: PointerEvent): void {
       event.clientY,
       event.shiftKey,
     );
+    if (!Number.isFinite(xPercent) || !Number.isFinite(yPercent)) {
+      return;
+    }
     const nextPosition = gradientPosition(
       positionValue(percentage(xPercent)),
       positionValue(percentage(yPercent)),
@@ -771,6 +798,9 @@ function processPointerMove(event: PointerEvent): void {
       clientCoord,
       event.shiftKey,
     );
+    if (!Number.isFinite(nextValue) || nextValue < 0) {
+      return;
+    }
     const nextSize = buildNextRadiusSize(activeInteraction, nextValue);
     activeInteraction.lastSize = nextSize;
     activeInteraction.hasLiveUpdate = true;
@@ -784,6 +814,9 @@ function processPointerMove(event: PointerEvent): void {
       event.clientX,
       event.shiftKey,
     );
+    if (!Number.isFinite(nextPercent)) {
+      return;
+    }
     activeInteraction.lastValue = nextPercent;
     activeInteraction.hasLiveUpdate = true;
     emit('update:stopPosition', activeInteraction.stopId, nextPercent, activeInteraction.gestureId);

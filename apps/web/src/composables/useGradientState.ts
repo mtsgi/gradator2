@@ -1,11 +1,9 @@
 import {
   addStop,
   angle,
-  circleRadialRadiusSize,
   createColorStop,
   createLinearGradient,
   duplicateStop,
-  ellipseRadialRadiiSize,
   gradientPosition,
   hsl,
   isCircleRadialRadiusSize,
@@ -32,7 +30,6 @@ import {
   type GradientKind,
   type GradientOperationError,
   type GradientOperationFailure,
-  type GradientOperationResult,
   type GradientOperationSuccess,
   type GradientPosition,
   type GradientStop,
@@ -51,11 +48,11 @@ import { formatGradientFunctionName, serializeDeclaration, serializeGradient } f
 import { computed, getCurrentScope, onScopeDispose, readonly, ref, shallowRef } from 'vue';
 import { isSameColorValue, normalizeHue, normalizeZero } from '../lib/color-adapter.ts';
 import {
-  computeRadialGeometry,
   convertCustomRadialSizeForShape,
-  convertExtentToCustomSize,
-  createReplacementCirclePxRadius,
-  resolveEffectiveRadialShape,
+  isFiniteGradientPosition,
+  isFiniteRadialSize,
+  resolveExtentToCustomConversion,
+  type RadialGeometryFailureReason,
 } from '../lib/radial-geometry.ts';
 import {
   canReorderStopWithNeighbor,
@@ -105,12 +102,52 @@ export interface LiveEditOptions {
   readonly gestureId?: number;
 }
 
+export type RadialConversionKind =
+  | 'exact'
+  | 'preserved-unit'
+  | 'fallback-extent'
+  | 'fallback-replace';
+
+export interface RadialFallbackOptions {
+  /**
+   * Must be explicitly set to `true` after user confirmation to replace
+   * unresolvable Custom units with `farthest-corner` or substitute default
+   * Custom radii when effective Extent radii cannot be resolved.
+   */
+  readonly allowFallbackReplace?: boolean;
+}
+
+export type RadialFallbackPrompt =
+  | {
+      readonly kind: 'shape-to-circle';
+      readonly conversionKind: 'fallback-extent';
+      readonly targetShape: RadialShape;
+      readonly replacementSize: RadialSize;
+    }
+  | {
+      readonly kind: 'extent-to-custom';
+      readonly conversionKind: 'fallback-replace';
+      readonly reason: RadialGeometryFailureReason;
+      readonly unsupportedUnits: readonly string[];
+      readonly replacementSize: RadialSize;
+    };
+
 export interface GradientStateOperationSuccess extends GradientOperationSuccess<Gradient> {
   readonly transactionId?: number;
   readonly stopId?: string;
+  readonly conversionKind?: RadialConversionKind;
 }
 
-export type GradientStateOperationResult = GradientStateOperationSuccess | GradientOperationFailure;
+export interface GradientStateOperationFailure extends GradientOperationFailure {
+  readonly conversionKind?: 'fallback-extent' | 'fallback-replace';
+  readonly fallbackReason?: RadialGeometryFailureReason;
+  readonly fallbackUnsupportedUnits?: readonly string[];
+  readonly fallbackReplacementSize?: RadialSize;
+}
+
+export type GradientStateOperationResult =
+  | GradientStateOperationSuccess
+  | GradientStateOperationFailure;
 
 function isSameUnitValue(
   a: Angle | Length | LengthPercentage | StopPosition | undefined,
@@ -599,7 +636,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
    * preserve both their values and object references.
    */
   function applyOperation(
-    operation: (current: Gradient) => GradientOperationResult<Gradient>,
+    operation: (current: Gradient) => GradientStateOperationResult,
     applyOptions?: OperationApplyOptions,
   ): GradientStateOperationResult {
     const commit = applyOptions?.commit ?? true;
@@ -645,7 +682,14 @@ export function useGradientState(options?: UseGradientStateOptions) {
     const current = gradient.value;
     const result = operation(current);
     if (!result.ok) {
-      lastOperationError.value = result.error;
+      // Confirmation-required fallback gates are surfaced via dedicated Inspector
+      // prompts rather than recording a persistent fatal error alert.
+      if (
+        result.conversionKind !== 'fallback-extent' &&
+        result.conversionKind !== 'fallback-replace'
+      ) {
+        lastOperationError.value = result.error;
+      }
       return result;
     }
 
@@ -657,7 +701,9 @@ export function useGradientState(options?: UseGradientStateOptions) {
         gradient.value = nextGradient;
         emitCommit(current, nextGradient, reason);
       }
-      return { ok: true, gradient: gradient.value };
+      return result.conversionKind === undefined
+        ? { ok: true, gradient: gradient.value }
+        : { ok: true, gradient: gradient.value, conversionKind: result.conversionKind };
     }
 
     if (pendingTransaction === null) {
@@ -677,7 +723,14 @@ export function useGradientState(options?: UseGradientStateOptions) {
       gradient.value = nextGradient;
     }
 
-    return { ok: true, gradient: gradient.value, transactionId: pendingTransaction.id };
+    return result.conversionKind === undefined
+      ? { ok: true, gradient: gradient.value, transactionId: pendingTransaction.id }
+      : {
+          ok: true,
+          gradient: gradient.value,
+          transactionId: pendingTransaction.id,
+          conversionKind: result.conversionKind,
+        };
   }
 
   function setKind(kind: GradientKind): GradientStateOperationResult {
@@ -729,26 +782,49 @@ export function useGradientState(options?: UseGradientStateOptions) {
   function setRadialShape(
     nextShape: RadialShape,
     previewSize?: PreviewSize2D,
+    shapeOptions?: RadialFallbackOptions,
   ): GradientStateOperationResult {
     return applyOperation(
       (current) => {
         if (current.kind !== 'radial') {
           return { ok: true, gradient: current };
         }
-        const nextSize: RadialSize | undefined =
-          current.size === undefined || isRadialExtentSize(current.size)
-            ? current.size
-            : convertCustomRadialSizeForShape(
-                current.size,
-                nextShape,
-                previewSize?.width ?? 0,
-                previewSize?.height ?? 0,
-              ).size;
-        return setGradientKind(
+
+        let nextSize: RadialSize | undefined = current.size;
+        let conversionKind: RadialConversionKind = 'exact';
+
+        if (current.size !== undefined && !isRadialExtentSize(current.size)) {
+          const converted = convertCustomRadialSizeForShape(
+            current.size,
+            nextShape,
+            previewSize?.width ?? 0,
+            previewSize?.height ?? 0,
+          );
+          conversionKind = converted.conversionKind;
+          if (
+            converted.conversionKind === 'fallback-extent' &&
+            shapeOptions?.allowFallbackReplace !== true
+          ) {
+            return {
+              ok: false,
+              error: {
+                code: 'INVALID_GEOMETRY',
+                message:
+                  'Custom radial size cannot be converted automatically; explicit replacement with farthest-corner is required.',
+              },
+              conversionKind: 'fallback-extent',
+              fallbackReplacementSize: converted.size,
+            };
+          }
+          nextSize = converted.size;
+        }
+
+        const updated = setGradientKind(
           current,
           'radial',
           buildRadialKindOptions(nextShape, nextSize, current.position),
         );
+        return updated.ok ? { ...updated, conversionKind } : updated;
       },
       { commit: true, operationKey: 'radial-shape', reason: 'radial-shape' },
     );
@@ -770,35 +846,53 @@ export function useGradientState(options?: UseGradientStateOptions) {
     );
   }
 
-  function setRadialCustomMode(previewSize: PreviewSize2D): GradientStateOperationResult {
+  function setRadialCustomMode(
+    previewSize: PreviewSize2D,
+    customOptions?: RadialFallbackOptions,
+  ): GradientStateOperationResult {
     return applyOperation(
       (current) => {
         if (current.kind !== 'radial') {
           return { ok: true, gradient: current };
         }
         if (current.size !== undefined && !isRadialExtentSize(current.size)) {
-          return { ok: true, gradient: current };
+          return { ok: true, gradient: current, conversionKind: 'exact' };
         }
 
-        const effectiveShape = resolveEffectiveRadialShape(current);
-        const w = previewSize.width;
-        const h = previewSize.height;
-        const geom = computeRadialGeometry(current, { x: 0, y: 0, width: w, height: h }, w, h);
-
-        let nextSize: RadialSize;
-        if (geom.calculable) {
-          nextSize = convertExtentToCustomSize(effectiveShape, geom.rx, geom.ry, w, h);
-        } else if (effectiveShape === 'circle') {
-          nextSize = circleRadialRadiusSize(createReplacementCirclePxRadius(w, h));
-        } else {
-          nextSize = ellipseRadialRadiiSize(percentage(50), percentage(50));
+        const resolution = resolveExtentToCustomConversion(
+          current,
+          previewSize.width,
+          previewSize.height,
+        );
+        if (resolution.conversionKind === 'fallback-replace') {
+          if (customOptions?.allowFallbackReplace !== true) {
+            return {
+              ok: false,
+              error: {
+                code: 'INVALID_GEOMETRY',
+                message:
+                  'Effective radial extent radii cannot be resolved; explicit replacement is required.',
+              },
+              conversionKind: 'fallback-replace',
+              fallbackReason: resolution.reason,
+              fallbackUnsupportedUnits: resolution.unsupportedUnits,
+              fallbackReplacementSize: resolution.replacementSize,
+            };
+          }
+          const updated = setGradientKind(
+            current,
+            'radial',
+            buildRadialKindOptions(current.shape, resolution.replacementSize, current.position),
+          );
+          return updated.ok ? { ...updated, conversionKind: 'fallback-replace' } : updated;
         }
 
-        return setGradientKind(
+        const updated = setGradientKind(
           current,
           'radial',
-          buildRadialKindOptions(current.shape, nextSize, current.position),
+          buildRadialKindOptions(current.shape, resolution.size, current.position),
         );
+        return updated.ok ? { ...updated, conversionKind: 'exact' } : updated;
       },
       { commit: true, operationKey: 'radial-size', reason: 'radial-custom-mode' },
     );
@@ -814,6 +908,15 @@ export function useGradientState(options?: UseGradientStateOptions) {
       (current) => {
         if (current.kind !== 'radial') {
           return { ok: true, gradient: current };
+        }
+        if (!isFiniteRadialSize(nextSize)) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message: 'Radial size must contain finite non-negative numbers.',
+            },
+          };
         }
         return setGradientKind(
           current,
@@ -842,6 +945,15 @@ export function useGradientState(options?: UseGradientStateOptions) {
         if (current.kind !== 'radial') {
           return { ok: true, gradient: current };
         }
+        if (!isFiniteGradientPosition(nextPosition)) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message: 'Radial position must contain finite numbers.',
+            },
+          };
+        }
         return setGradientKind(
           current,
           'radial',
@@ -864,13 +976,22 @@ export function useGradientState(options?: UseGradientStateOptions) {
     editOptions?: LiveEditOptions,
   ): GradientStateOperationResult {
     const commit = editOptions?.commit ?? true;
-    const normalized = normalizeZero(percentValue);
     const operationKey = editOptions?.operationKey ?? `radial-center-${axis}`;
     return applyOperation(
       (current) => {
         if (current.kind !== 'radial') {
           return { ok: true, gradient: current };
         }
+        if (!Number.isFinite(percentValue)) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message: 'Radial position percentage must be a finite number.',
+            },
+          };
+        }
+        const normalized = normalizeZero(percentValue);
         const nextValue = positionValue(percentage(normalized));
         const nextPos =
           axis === 'x'

@@ -6,6 +6,10 @@ import type {
   RadialShape,
   RadialSize,
 } from '@gradator/core';
+import type {
+  RadialFallbackOptions,
+  RadialFallbackPrompt,
+} from '../../composables/useGradientState.ts';
 import UiNumberField from '../ui/UiNumberField.vue';
 import UiSwitch from '../ui/UiSwitch.vue';
 import AngleDial from './AngleDial.vue';
@@ -15,21 +19,25 @@ interface GradientInspectorProps {
   kind: GradientKind;
   angleDegrees: number;
   radialGradient: RadialGradient | null;
+  radialFallbackPrompt?: RadialFallbackPrompt | null;
   previewWidth: number;
   previewHeight: number;
   repeating: boolean;
 }
 
-defineProps<GradientInspectorProps>();
+withDefaults(defineProps<GradientInspectorProps>(), {
+  radialFallbackPrompt: null,
+});
 
 const emit = defineEmits<{
   'update:angleLive': [degrees: number, gestureId: number];
   'commit:angleLive': [degrees: number, gestureId: number];
   'cancel:angleLive': [gestureId: number];
   'update:angleDiscrete': [degrees: number];
-  'update:radialShape': [shape: RadialShape];
+  'update:radialShape': [shape: RadialShape, options?: RadialFallbackOptions];
   'update:radialExtent': [extent: RadialExtent];
-  'select:radialCustomSize': [];
+  'select:radialCustomSize': [options?: RadialFallbackOptions];
+  'dismiss:radialFallbackPrompt': [];
   'update:radialSize': [size: RadialSize];
   'update:radialPositionAxisPercent': [axis: 'x' | 'y', percent: number];
   'reset:radialPosition': [];
@@ -70,11 +78,13 @@ const emit = defineEmits<{
       <RadialInspectorControls
         v-else-if="kind === 'radial' && radialGradient"
         :gradient="radialGradient"
+        :fallback-prompt="radialFallbackPrompt"
         :preview-width="previewWidth"
         :preview-height="previewHeight"
-        @update:shape="emit('update:radialShape', $event)"
+        @update:shape="(shape, opts) => emit('update:radialShape', shape, opts)"
         @update:extent="emit('update:radialExtent', $event)"
-        @select:custom-size="emit('select:radialCustomSize')"
+        @select:custom-size="(opts) => emit('select:radialCustomSize', opts)"
+        @dismiss:fallback-prompt="emit('dismiss:radialFallbackPrompt')"
         @update:size="emit('update:radialSize', $event)"
         @update:position-axis-percent="
           (axis, pct) => emit('update:radialPositionAxisPercent', axis, pct)

@@ -12,6 +12,7 @@ import {
   linearAngleDirection,
   percentage,
   positionValue,
+  radialExtentSize,
   srgb,
   verticalKeyword,
 } from '@gradator/core';
@@ -739,19 +740,169 @@ describe('useGradientState', () => {
 
     // 4. Ellipse Custom (50% of 200 = 100px, 50% of 100 = 50px) -> Circle: arithmetic mean 75px
     state.setRadialSize(ellipseRadialRadiiSize(percentage(50), percentage(50)), { commit: true });
-    state.setRadialShape('circle', { width: 200, height: 100 });
+    const exactCircleRes = state.setRadialShape('circle', { width: 200, height: 100 });
+    expect(exactCircleRes.ok).toBe(true);
+    expect(exactCircleRes.conversionKind).toBe('exact');
     expect(state.serializedCss.value).toContain('circle 75px at 50% 50%');
 
     // 5. Circle Custom (75px) -> Ellipse: duplicates 75px to both axes
-    state.setRadialShape('ellipse', { width: 200, height: 100 });
+    const toEllipseRes = state.setRadialShape('ellipse', { width: 200, height: 100 });
+    expect(toEllipseRes.ok).toBe(true);
+    expect(toEllipseRes.conversionKind).toBe('exact');
     expect(state.serializedCss.value).toContain('ellipse 75px 75px at 50% 50%');
 
-    // 6. Mixed relative unit Ellipse -> Circle falls back to farthest-corner without guessing
+    // 6. Same relative unit Ellipse (10rem 20rem) -> Circle preserves unit without fallback prompt
+    state.setRadialSize(ellipseRadialRadiiSize(length(10, 'rem'), length(20, 'rem')), {
+      commit: true,
+    });
+    const preservedCircleRes = state.setRadialShape('circle', { width: 200, height: 100 });
+    expect(preservedCircleRes.ok).toBe(true);
+    expect(preservedCircleRes.conversionKind).toBe('preserved-unit');
+    expect(state.serializedCss.value).toContain('circle 15rem at 50% 50%');
+    state.setRadialShape('ellipse', { width: 200, height: 100 });
+
+    // 7. Mixed relative unit Ellipse (10rem 50%) -> Circle must NOT silently replace with farthest-corner
     state.setRadialSize(ellipseRadialRadiiSize(length(10, 'rem'), percentage(50)), {
       commit: true,
     });
-    state.setRadialShape('circle', { width: 200, height: 100 });
+    const commitsBeforeFallback = state.commitCount.value;
+    const blockedSwitch = state.setRadialShape('circle', { width: 200, height: 100 });
+    expect(blockedSwitch.ok).toBe(false);
+    if (blockedSwitch.ok) {
+      throw new Error('Expected mixed relative unit switch to require explicit confirmation');
+    }
+    expect(blockedSwitch.conversionKind).toBe('fallback-extent');
+    expect(blockedSwitch.fallbackReplacementSize).toEqual(radialExtentSize('farthest-corner'));
+    expect(state.serializedCss.value).toContain('ellipse 10rem 50% at 50% 50%');
+    expect(state.commitCount.value).toBe(commitsBeforeFallback);
+    expect(state.lastOperationError.value).toBeNull();
+
+    // Explicit confirmation applies circle farthest-corner and surfaces conversionKind: 'fallback-extent'
+    const confirmedSwitch = state.setRadialShape(
+      'circle',
+      { width: 200, height: 100 },
+      { allowFallbackReplace: true },
+    );
+    expect(confirmedSwitch.ok).toBe(true);
+    expect(confirmedSwitch.conversionKind).toBe('fallback-extent');
     expect(state.serializedCss.value).toContain('circle farthest-corner at 50% 50%');
+    expect(state.commitCount.value).toBe(commitsBeforeFallback + 1);
+  });
+
+  it('requires explicit confirmation for Extent -> Custom when effective radii cannot be resolved and rejects non-finite radial mutations', () => {
+    const radialRelCenter = createRadialGradient({
+      id: 'radial-rel-center',
+      shape: 'ellipse',
+      size: radialExtentSize('farthest-corner'),
+      position: gradientPosition(positionValue(length(10, 'rem')), positionValue(percentage(50))),
+      stops: [
+        createColorStop({
+          id: 's1',
+          color: srgb(56, 189, 248, 1),
+          position: percentage(0),
+        }),
+        createColorStop({
+          id: 's2',
+          color: srgb(139, 92, 246, 1),
+          position: percentage(100),
+        }),
+      ],
+    });
+    const state = useGradientState({ initialGradient: radialRelCenter });
+
+    // Extent -> Custom with unresolvable relative center MUST NOT silently replace Extent
+    const blockedCustom = state.setRadialCustomMode({ width: 200, height: 100 });
+    expect(blockedCustom.ok).toBe(false);
+    if (blockedCustom.ok) {
+      throw new Error('Expected Extent -> Custom to require explicit confirmation');
+    }
+    expect(blockedCustom.conversionKind).toBe('fallback-replace');
+    expect(blockedCustom.fallbackReason).toBe('unsupported-unit');
+    expect(blockedCustom.fallbackUnsupportedUnits).toEqual(['rem']);
+    expect(blockedCustom.fallbackReplacementSize).toEqual(
+      ellipseRadialRadiiSize(percentage(50), percentage(50)),
+    );
+    expect(state.serializedCss.value).toContain('ellipse farthest-corner at 10rem 50%');
+    expect(state.commitCount.value).toBe(0);
+    expect(state.lastOperationError.value).toBeNull();
+
+    // Explicit replacement applies 50% 50% while preserving untouched `at 10rem 50%`
+    const confirmedCustom = state.setRadialCustomMode(
+      { width: 200, height: 100 },
+      { allowFallbackReplace: true },
+    );
+    expect(confirmedCustom.ok).toBe(true);
+    expect(confirmedCustom.conversionKind).toBe('fallback-replace');
+    expect(state.serializedCss.value).toContain('ellipse 50% 50% at 10rem 50%');
+    expect(state.commitCount.value).toBe(1);
+
+    // Circle Extent with unresolvable center also requires explicit confirmation and suggests px replacement
+    state.setRadialShape('circle', { width: 200, height: 100 });
+    state.setRadialExtent('closest-side');
+    const blockedCircleCustom = state.setRadialCustomMode({ width: 200, height: 100 });
+    expect(blockedCircleCustom.ok).toBe(false);
+    if (blockedCircleCustom.ok) {
+      throw new Error('Expected circle Extent -> Custom to require confirmation');
+    }
+    expect(blockedCircleCustom.conversionKind).toBe('fallback-replace');
+    expect(blockedCircleCustom.fallbackReplacementSize).toEqual(
+      circleRadialRadiusSize(length(50, 'px')),
+    );
+
+    const confirmedCircleCustom = state.setRadialCustomMode(
+      { width: 200, height: 100 },
+      { allowFallbackReplace: true },
+    );
+    expect(confirmedCircleCustom.ok).toBe(true);
+    expect(confirmedCircleCustom.conversionKind).toBe('fallback-replace');
+    expect(state.serializedCss.value).toContain('circle 50px at 10rem 50%');
+
+    // Overflowed Ellipse -> Circle also requires explicit confirmation instead of producing Infinitypx
+    state.setRadialShape('ellipse', { width: 200, height: 100 });
+    state.setRadialSize(ellipseRadialRadiiSize(percentage(1e308), percentage(50)), {
+      commit: true,
+    });
+    const blockedOverflowShape = state.setRadialShape('circle', { width: 200, height: 100 });
+    expect(blockedOverflowShape.ok).toBe(false);
+    if (blockedOverflowShape.ok) {
+      throw new Error('Expected overflowed Ellipse -> Circle to require confirmation');
+    }
+    expect(blockedOverflowShape.conversionKind).toBe('fallback-extent');
+    const afterBlockedOverflow = state.gradient.value;
+    if (afterBlockedOverflow.kind !== 'radial') {
+      throw new Error('Expected radial gradient');
+    }
+    expect(afterBlockedOverflow.shape).toBe('ellipse');
+    expect(afterBlockedOverflow.size).toEqual(
+      ellipseRadialRadiiSize(percentage(1e308), percentage(50)),
+    );
+
+    // Non-finite inputs to setRadialSize / setRadialPosition / setRadialPositionAxisPercent are rejected safely
+    const beforeInvalid = state.gradient.value;
+    const commitsBeforeInvalid = state.commitCount.value;
+
+    const infSize = state.setRadialSize(
+      ellipseRadialRadiiSize(percentage(Number.POSITIVE_INFINITY), percentage(50)),
+      { commit: true },
+    );
+    expect(infSize.ok).toBe(false);
+    expect(state.gradient.value).toBe(beforeInvalid);
+    expect(state.commitCount.value).toBe(commitsBeforeInvalid);
+    expect(state.lastOperationError.value?.code).toBe('INVALID_GEOMETRY');
+
+    const nanPosAxis = state.setRadialPositionAxisPercent('x', Number.NaN, { commit: true });
+    expect(nanPosAxis.ok).toBe(false);
+    expect(state.gradient.value).toBe(beforeInvalid);
+
+    const infPos = state.setRadialPosition(
+      gradientPosition(
+        positionValue(percentage(Number.POSITIVE_INFINITY)),
+        positionValue(percentage(50)),
+      ),
+      { commit: true },
+    );
+    expect(infPos.ok).toBe(false);
+    expect(state.gradient.value).toBe(beforeInvalid);
   });
 
   it('preserves untouched non-% position axes and suppresses horizontalTrackCss for Radial gradients containing Length stops', () => {

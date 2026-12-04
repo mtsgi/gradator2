@@ -91,21 +91,76 @@ export function getRadialHandleMetrics(coarsePointer: boolean): RadialHandleMetr
   };
 }
 
+/**
+ * Above 2^52 (`4503599627370496`), every finite IEEE-754 float64 is already an
+ * exact integer, so rounding to 2 decimal places is a no-op and skipping `* 100`
+ * prevents intermediate overflow to `Infinity` for large finite inputs.
+ */
+const FLOAT64_EXACT_INTEGER_THRESHOLD = 4_503_599_627_370_496;
+
 export function roundTo2Decimals(value: number): number {
   if (!Number.isFinite(value)) {
     return 0;
   }
-  return normalizeZero(Math.round(value * 100) / 100);
+  if (Math.abs(value) >= FLOAT64_EXACT_INTEGER_THRESHOLD) {
+    return normalizeZero(value);
+  }
+  const scaled = value * 100;
+  if (!Number.isFinite(scaled)) {
+    return normalizeZero(value);
+  }
+  const rounded = Math.round(scaled) / 100;
+  return Number.isFinite(rounded) ? normalizeZero(rounded) : normalizeZero(value);
+}
+
+/**
+ * Computes `(a + b) / 2` without overflowing to `Infinity` when `a + b`
+ * exceeds `Number.MAX_VALUE` for large finite inputs.
+ */
+export function safeArithmeticMean(a: number, b: number): number | null {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) {
+    return null;
+  }
+  const directSum = a + b;
+  const mean = Number.isFinite(directSum) ? directSum / 2 : a / 2 + b / 2;
+  return Number.isFinite(mean) ? normalizeZero(mean) : null;
 }
 
 export function isAbsoluteLengthUnit(unit: string): boolean {
   return Object.hasOwn(CSS_ABSOLUTE_LENGTH_PX_SCALE, unit);
 }
 
+export function isFiniteRadialSize(size: RadialSize): boolean {
+  if (size.kind === 'extent') {
+    return true;
+  }
+  if (size.kind === 'length') {
+    return Number.isFinite(size.radius.value) && size.radius.value >= 0;
+  }
+  return (
+    Number.isFinite(size.x.value) &&
+    size.x.value >= 0 &&
+    Number.isFinite(size.y.value) &&
+    size.y.value >= 0
+  );
+}
+
+export function isFiniteGradientPosition(position: GradientPosition): boolean {
+  const xOk =
+    position.x.kind === 'keyword' ||
+    (position.x.kind === 'value' && Number.isFinite(position.x.value.value)) ||
+    (position.x.kind === 'edge-offset' && Number.isFinite(position.x.offset.value));
+  const yOk =
+    position.y.kind === 'keyword' ||
+    (position.y.kind === 'value' && Number.isFinite(position.y.value.value)) ||
+    (position.y.kind === 'edge-offset' && Number.isFinite(position.y.offset.value));
+  return xOk && yOk;
+}
+
 /**
  * Converts a CSS absolute `<length>` to CSS pixels exactly.
- * Returns `null` for relative units (`em`, `rem`, `vw`, `vh`, `vmin`, `vmax`)
- * or non-finite values so callers never substitute guessed pixel values.
+ * Returns `null` for relative units (`em`, `rem`, `vw`, `vh`, `vmin`, `vmax`),
+ * non-finite inputs, or intermediate multiplication overflow.
  */
 export function resolveLengthToCssPx(value: Length): number | null {
   if (!Number.isFinite(value.value)) {
@@ -115,12 +170,17 @@ export function resolveLengthToCssPx(value: Length): number | null {
   if (scale === undefined) {
     return null;
   }
-  return normalizeZero(value.value * scale);
+  const px = value.value * scale;
+  if (!Number.isFinite(px)) {
+    return null;
+  }
+  return normalizeZero(px);
 }
 
 /**
  * Converts a `<length-percentage>` to CSS pixels against `referencePx`.
- * Returns `null` when the unit is relative/unresolvable or inputs are invalid.
+ * Returns `null` when the unit is relative/unresolvable, inputs are invalid,
+ * or intermediate arithmetic overflows to a non-finite value.
  */
 export function resolveLengthPercentageToCssPx(
   value: LengthPercentage,
@@ -133,7 +193,11 @@ export function resolveLengthPercentageToCssPx(
     if (!Number.isFinite(referencePx) || referencePx <= 0) {
       return null;
     }
-    return normalizeZero((value.value / 100) * referencePx);
+    const px = (value.value / 100) * referencePx;
+    if (!Number.isFinite(px)) {
+      return null;
+    }
+    return normalizeZero(px);
   }
   return resolveLengthToCssPx(value);
 }
@@ -248,11 +312,14 @@ export function resolveRadialPositionAxis(
 
     if (axis.value.unit === '%') {
       const pct = normalizeZero(axis.value.value);
+      const rawLocalPx = hasValidBox ? (pct / 100) * boxSize : null;
+      const localPx =
+        rawLocalPx !== null && Number.isFinite(rawLocalPx) ? normalizeZero(rawLocalPx) : null;
       return {
         isOmitted: false,
         isExplicitPercent: true,
         canEditPercentDirectly: true,
-        localPx: hasValidBox ? normalizeZero((pct / 100) * boxSize) : null,
+        localPx,
         exactPercent: pct,
         canExactConvertToPercent: true,
         unsupportedUnit: null,
@@ -269,12 +336,14 @@ export function resolveRadialPositionAxis(
         localPx: null,
         exactPercent: null,
         canExactConvertToPercent: false,
-        unsupportedUnit: axis.value.unit,
+        unsupportedUnit: isAbsoluteLengthUnit(axis.value.unit) ? null : axis.value.unit,
         displayText,
       };
     }
 
-    const exactPercent = hasValidBox ? roundTo2Decimals((px / boxSize) * 100) : null;
+    const rawPercent = hasValidBox ? (px / boxSize) * 100 : null;
+    const exactPercent =
+      rawPercent !== null && Number.isFinite(rawPercent) ? roundTo2Decimals(rawPercent) : null;
     return {
       isOmitted: false,
       isExplicitPercent: false,
@@ -304,12 +373,28 @@ export function resolveRadialPositionAxis(
 
   const isTrailingEdge = axis.edge === 'right' || axis.edge === 'bottom';
   if (offset.unit === '%') {
-    const exactPercent = normalizeZero(isTrailingEdge ? 100 - offset.value : offset.value);
+    const rawPercent = isTrailingEdge ? 100 - offset.value : offset.value;
+    if (!Number.isFinite(rawPercent)) {
+      return {
+        isOmitted: false,
+        isExplicitPercent: false,
+        canEditPercentDirectly: false,
+        localPx: null,
+        exactPercent: null,
+        canExactConvertToPercent: false,
+        unsupportedUnit: null,
+        displayText,
+      };
+    }
+    const exactPercent = normalizeZero(rawPercent);
+    const rawLocalPx = hasValidBox ? (exactPercent / 100) * boxSize : null;
+    const localPx =
+      rawLocalPx !== null && Number.isFinite(rawLocalPx) ? normalizeZero(rawLocalPx) : null;
     return {
       isOmitted: false,
       isExplicitPercent: false,
       canEditPercentDirectly: false,
-      localPx: hasValidBox ? normalizeZero((exactPercent / 100) * boxSize) : null,
+      localPx,
       exactPercent,
       canExactConvertToPercent: true,
       unsupportedUnit: null,
@@ -326,7 +411,7 @@ export function resolveRadialPositionAxis(
       localPx: null,
       exactPercent: null,
       canExactConvertToPercent: false,
-      unsupportedUnit: offset.unit,
+      unsupportedUnit: isAbsoluteLengthUnit(offset.unit) ? null : offset.unit,
       displayText,
     };
   }
@@ -344,14 +429,29 @@ export function resolveRadialPositionAxis(
     };
   }
 
-  const localPx = normalizeZero(isTrailingEdge ? boxSize - offsetPx : offsetPx);
+  const rawLocalPx = isTrailingEdge ? boxSize - offsetPx : offsetPx;
+  if (!Number.isFinite(rawLocalPx)) {
+    return {
+      isOmitted: false,
+      isExplicitPercent: false,
+      canEditPercentDirectly: false,
+      localPx: null,
+      exactPercent: null,
+      canExactConvertToPercent: false,
+      unsupportedUnit: null,
+      displayText,
+    };
+  }
+  const localPx = normalizeZero(rawLocalPx);
+  const rawPercent = (localPx / boxSize) * 100;
+  const exactPercent = Number.isFinite(rawPercent) ? roundTo2Decimals(rawPercent) : null;
   return {
     isOmitted: false,
     isExplicitPercent: false,
     canEditPercentDirectly: false,
     localPx,
-    exactPercent: roundTo2Decimals((localPx / boxSize) * 100),
-    canExactConvertToPercent: true,
+    exactPercent,
+    canExactConvertToPercent: exactPercent !== null,
     unsupportedUnit: null,
     displayText,
   };
@@ -446,12 +546,18 @@ export function computeRadialGeometry(
     (unit): unit is string => unit !== null,
   );
   if (positionX.localPx === null || positionY.localPx === null) {
+    const hasPositionOverflow =
+      (positionX.localPx === null && positionX.unsupportedUnit === null) ||
+      (positionY.localPx === null && positionY.unsupportedUnit === null);
     return {
       calculable: false,
-      reason: positionUnsupportedUnits.length > 0 ? 'unsupported-unit' : 'non-finite',
+      reason:
+        !hasPositionOverflow && positionUnsupportedUnits.length > 0
+          ? 'unsupported-unit'
+          : 'non-finite',
       effectiveShape,
       effectiveSize,
-      unsupportedUnits: [...new Set(positionUnsupportedUnits)],
+      unsupportedUnits: !hasPositionOverflow ? [...new Set(positionUnsupportedUnits)] : [],
     };
   }
 
@@ -478,10 +584,29 @@ export function computeRadialGeometry(
   let ry: number;
 
   if (effectiveSize.kind === 'extent') {
-    const dxMin = Math.min(Math.abs(localCenter.x), Math.abs(boxRect.width - localCenter.x));
-    const dxMax = Math.max(Math.abs(localCenter.x), Math.abs(boxRect.width - localCenter.x));
-    const dyMin = Math.min(Math.abs(localCenter.y), Math.abs(boxRect.height - localCenter.y));
-    const dyMax = Math.max(Math.abs(localCenter.y), Math.abs(boxRect.height - localCenter.y));
+    const distLeft = Math.abs(localCenter.x);
+    const distRight = Math.abs(boxRect.width - localCenter.x);
+    const distTop = Math.abs(localCenter.y);
+    const distBottom = Math.abs(boxRect.height - localCenter.y);
+    if (
+      !Number.isFinite(distLeft) ||
+      !Number.isFinite(distRight) ||
+      !Number.isFinite(distTop) ||
+      !Number.isFinite(distBottom)
+    ) {
+      return {
+        calculable: false,
+        reason: 'non-finite',
+        effectiveShape,
+        effectiveSize,
+        unsupportedUnits: [],
+      };
+    }
+
+    const dxMin = Math.min(distLeft, distRight);
+    const dxMax = Math.max(distLeft, distRight);
+    const dyMin = Math.min(distTop, distBottom);
+    const dyMax = Math.max(distTop, distBottom);
 
     if (effectiveShape === 'circle') {
       let radius: number;
@@ -555,6 +680,15 @@ export function computeRadialGeometry(
     }
     const radiusPx = resolveLengthToCssPx(effectiveSize.radius);
     if (radiusPx === null) {
+      if (isAbsoluteLengthUnit(effectiveSize.radius.unit)) {
+        return {
+          calculable: false,
+          reason: 'non-finite',
+          effectiveShape,
+          effectiveSize,
+          unsupportedUnits: [],
+        };
+      }
       return {
         calculable: false,
         reason: 'unsupported-unit',
@@ -596,19 +730,28 @@ export function computeRadialGeometry(
     const rxPx = resolveLengthPercentageToCssPx(effectiveSize.x, boxRect.width);
     const ryPx = resolveLengthPercentageToCssPx(effectiveSize.y, boxRect.height);
     if (rxPx === null || ryPx === null) {
+      const xIsRelative =
+        rxPx === null &&
+        effectiveSize.x.unit !== '%' &&
+        !isAbsoluteLengthUnit(effectiveSize.x.unit);
+      const yIsRelative =
+        ryPx === null &&
+        effectiveSize.y.unit !== '%' &&
+        !isAbsoluteLengthUnit(effectiveSize.y.unit);
+      const hasOverflow = (rxPx === null && !xIsRelative) || (ryPx === null && !yIsRelative);
       const units: string[] = [];
-      if (rxPx === null && effectiveSize.x.unit !== '%') {
+      if (xIsRelative) {
         units.push(effectiveSize.x.unit);
       }
-      if (ryPx === null && effectiveSize.y.unit !== '%') {
+      if (yIsRelative) {
         units.push(effectiveSize.y.unit);
       }
       return {
         calculable: false,
-        reason: 'unsupported-unit',
+        reason: !hasOverflow && units.length > 0 ? 'unsupported-unit' : 'non-finite',
         effectiveShape,
         effectiveSize,
-        unsupportedUnits: [...new Set(units)],
+        unsupportedUnits: !hasOverflow ? [...new Set(units)] : [],
       };
     }
     rx = rxPx;
@@ -637,12 +780,16 @@ export function computeRadialGeometry(
   const isCenterOutsideStage =
     center.x < 0 || center.x > stageWidth || center.y < 0 || center.y > stageHeight;
 
+  const canConvertExtent =
+    effectiveSize.kind !== 'extent' ||
+    convertExtentToCustomSize(effectiveShape, rx, ry, boxRect.width, boxRect.height) !== null;
+
   const canDragCenter =
     !isCenterOutsideStage && positionX.canEditPercentDirectly && positionY.canEditPercentDirectly;
 
   const canDragRadiusX =
     !isCenterOutsideStage &&
-    (effectiveSize.kind === 'extent' ||
+    ((effectiveSize.kind === 'extent' && canConvertExtent) ||
       (effectiveSize.kind === 'length' && effectiveSize.radius.unit === 'px') ||
       (effectiveSize.kind === 'radii' &&
         (effectiveSize.x.unit === '%' || effectiveSize.x.unit === 'px')));
@@ -650,7 +797,7 @@ export function computeRadialGeometry(
   const canDragRadiusY =
     !isCenterOutsideStage &&
     effectiveShape === 'ellipse' &&
-    (effectiveSize.kind === 'extent' ||
+    ((effectiveSize.kind === 'extent' && canConvertExtent) ||
       (effectiveSize.kind === 'radii' &&
         (effectiveSize.y.unit === '%' || effectiveSize.y.unit === 'px')));
 
@@ -728,7 +875,26 @@ export interface RadialHandleLayout {
 }
 
 function pointDistance(a: Point2D, b: Point2D): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
+  const distance = Math.hypot(a.x - b.x, a.y - b.y);
+  return Number.isFinite(distance) ? distance : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Clamps `value` into `[min, max]` while preserving the sign of `±Infinity`
+ * (`+Infinity -> max`, `-Infinity -> min`) so overflowed coordinates clamp to
+ * the correct edge rather than collapsing to `min`.
+ */
+function clampSignedFinite(value: number, min: number, max: number): number {
+  if (Number.isNaN(value)) {
+    return normalizeZero(min);
+  }
+  if (value === Number.POSITIVE_INFINITY) {
+    return normalizeZero(max);
+  }
+  if (value === Number.NEGATIVE_INFINITY) {
+    return normalizeZero(min);
+  }
+  return normalizeZero(Math.min(max, Math.max(min, value)));
 }
 
 /**
@@ -736,6 +902,7 @@ function pointDistance(a: Point2D, b: Point2D): number {
  * - Guaranteed disjointness at normal positions (`stopPinOffset > 2 * hitRadius`, `minRadiusStem > 2 * hitRadius`)
  * - Automatic Stop pin flip (`'down'` -> `'up'`) when bottom stage clamping would cause Center/Stop collision
  * - Post-clamp pairwise collision detection and overlapping/duplicate Stop detection
+ * - Strictly finite, bounded SVG coordinates even for extreme radii or stop percentages
  */
 export function computeRadialHandleLayout(
   geometry: ResolvedRadialGeometry,
@@ -746,34 +913,37 @@ export function computeRadialHandleLayout(
   options?: { readonly coarsePointer?: boolean },
 ): RadialHandleLayout {
   const metrics = getRadialHandleMetrics(options?.coarsePointer ?? false);
-  const minX = metrics.stagePadding;
-  const maxX = Math.max(minX, stageWidth - metrics.stagePadding);
-  const minY = metrics.stagePadding;
-  const maxY = Math.max(minY, stageHeight - metrics.stagePadding);
+  const safeStageW = Number.isFinite(stageWidth) && stageWidth > 0 ? stageWidth : 0;
+  const safeStageH = Number.isFinite(stageHeight) && stageHeight > 0 ? stageHeight : 0;
+  const minX = Math.min(metrics.stagePadding, safeStageW);
+  const maxX = Math.max(minX, safeStageW - metrics.stagePadding);
+  const minY = Math.min(metrics.stagePadding, safeStageH);
+  const maxY = Math.max(minY, safeStageH - metrics.stagePadding);
 
-  const centerClampedX = clampChannel(geometry.center.x, minX, maxX);
-  const centerClampedY = clampChannel(geometry.center.y, minY, maxY);
+  const centerClampedX = clampSignedFinite(geometry.center.x, minX, maxX);
+  const centerClampedY = clampSignedFinite(geometry.center.y, minY, maxY);
   const centerHandle = {
-    point: { x: normalizeZero(centerClampedX), y: normalizeZero(centerClampedY) },
+    point: { x: centerClampedX, y: centerClampedY },
     isClamped:
       Math.abs(centerClampedX - geometry.center.x) > 0.5 ||
       Math.abs(centerClampedY - geometry.center.y) > 0.5,
   };
 
   // X radius (or Circle radius) on the left (-x)
-  const radiusXTrue: Point2D = {
-    x: normalizeZero(geometry.center.x - geometry.rx),
-    y: geometry.center.y,
-  };
   const radiusXHasMinStem = geometry.rx < metrics.minRadiusStem;
   const radiusXRawX = geometry.center.x - Math.max(geometry.rx, metrics.minRadiusStem);
-  const radiusXClampedX = clampChannel(radiusXRawX, minX, maxX);
-  const radiusXClampedY = clampChannel(geometry.center.y, minY, maxY);
+  const radiusXClampedX = clampSignedFinite(radiusXRawX, minX, maxX);
+  const radiusXClampedY = clampSignedFinite(geometry.center.y, minY, maxY);
+  const radiusXRawTrueX = geometry.center.x - geometry.rx;
+  const radiusXTrue: Point2D = {
+    x: Number.isFinite(radiusXRawTrueX) ? normalizeZero(radiusXRawTrueX) : radiusXClampedX,
+    y: Number.isFinite(geometry.center.y) ? normalizeZero(geometry.center.y) : radiusXClampedY,
+  };
   const radiusXClampDir: RadialClampDirection =
     radiusXRawX < minX - 0.5 ? 'left' : radiusXRawX > maxX + 0.5 ? 'right' : null;
   const radiusXHandle: RadialHandlePointLayout = {
     truePoint: radiusXTrue,
-    handlePoint: { x: normalizeZero(radiusXClampedX), y: normalizeZero(radiusXClampedY) },
+    handlePoint: { x: radiusXClampedX, y: radiusXClampedY },
     hasMinStem: radiusXHasMinStem,
     isClamped: radiusXClampDir !== null || Math.abs(radiusXClampedY - geometry.center.y) > 0.5,
     clampDirection: radiusXClampDir,
@@ -782,30 +952,35 @@ export function computeRadialHandleLayout(
   // Y radius (Ellipse only) on the top (-y)
   let radiusYHandle: RadialHandlePointLayout | null = null;
   if (geometry.effectiveShape === 'ellipse') {
-    const radiusYTrue: Point2D = {
-      x: geometry.center.x,
-      y: normalizeZero(geometry.center.y - geometry.ry),
-    };
     const radiusYHasMinStem = geometry.ry < metrics.minRadiusStem;
     const radiusYRawY = geometry.center.y - Math.max(geometry.ry, metrics.minRadiusStem);
-    const radiusYClampedX = clampChannel(geometry.center.x, minX, maxX);
-    const radiusYClampedY = clampChannel(radiusYRawY, minY, maxY);
+    const radiusYClampedX = clampSignedFinite(geometry.center.x, minX, maxX);
+    const radiusYClampedY = clampSignedFinite(radiusYRawY, minY, maxY);
+    const radiusYRawTrueY = geometry.center.y - geometry.ry;
+    const radiusYTrue: Point2D = {
+      x: Number.isFinite(geometry.center.x) ? normalizeZero(geometry.center.x) : radiusYClampedX,
+      y: Number.isFinite(radiusYRawTrueY) ? normalizeZero(radiusYRawTrueY) : radiusYClampedY,
+    };
     const radiusYClampDir: RadialClampDirection =
       radiusYRawY < minY - 0.5 ? 'up' : radiusYRawY > maxY + 0.5 ? 'down' : null;
     radiusYHandle = {
       truePoint: radiusYTrue,
-      handlePoint: { x: normalizeZero(radiusYClampedX), y: normalizeZero(radiusYClampedY) },
+      handlePoint: { x: radiusYClampedX, y: radiusYClampedY },
       hasMinStem: radiusYHasMinStem,
       isClamped: radiusYClampDir !== null || Math.abs(radiusYClampedX - geometry.center.x) > 0.5,
       clampDirection: radiusYClampDir,
     };
   }
 
-  // Stop ray extends rightward (+x) from center to (center.x + rx, center.y)
-  const stopRayStart = geometry.center;
+  // Stop ray extends rightward (+x) from center to min(center.x + rx, stageWidth)
+  // Clamping SVG ray endpoints to stage bounds guarantees finite coordinates even for huge radii.
+  const stopRayStart: Point2D = {
+    x: clampSignedFinite(geometry.center.x, 0, safeStageW),
+    y: clampSignedFinite(geometry.center.y, 0, safeStageH),
+  };
   const stopRayEnd: Point2D = {
-    x: normalizeZero(geometry.center.x + geometry.rx),
-    y: geometry.center.y,
+    x: clampSignedFinite(geometry.center.x + geometry.rx, 0, safeStageW),
+    y: stopRayStart.y,
   };
 
   // Hit-line for tapping empty space on the Stop ray starts past Center's hit circle
@@ -813,27 +988,27 @@ export function computeRadialHandleLayout(
   let stopHitLineStart: Point2D | null = null;
   let stopHitLineEnd: Point2D | null = null;
   if (geometry.canEditStopsOnCanvas && geometry.rx > hitStartOffset + 4) {
-    const clampedEndX = Math.min(stopRayEnd.x, stageWidth);
+    const clampedEndX = stopRayEnd.x;
     const hitStartX = geometry.center.x + hitStartOffset;
-    if (clampedEndX > hitStartX + 2) {
-      stopHitLineStart = { x: normalizeZero(hitStartX), y: geometry.center.y };
-      stopHitLineEnd = { x: normalizeZero(clampedEndX), y: geometry.center.y };
+    if (Number.isFinite(hitStartX) && clampedEndX > hitStartX + 2) {
+      stopHitLineStart = { x: normalizeZero(hitStartX), y: stopRayStart.y };
+      stopHitLineEnd = { x: normalizeZero(clampedEndX), y: stopRayStart.y };
     }
   }
 
   // Decide Stop pin vertical direction: default 'down', flip to 'up' if bottom clamping
   // would collide with the Center handle and 'up' provides better clearance
   const minDisjoint = metrics.hitRadius * 2 - 0.5;
-  const downPinY = clampChannel(geometry.center.y + metrics.stopPinOffset, minY, maxY);
-  const upPinY = clampChannel(geometry.center.y - metrics.stopPinOffset, minY, maxY);
+  const downPinY = clampSignedFinite(geometry.center.y + metrics.stopPinOffset, minY, maxY);
+  const upPinY = clampSignedFinite(geometry.center.y - metrics.stopPinOffset, minY, maxY);
   const downClearance = Math.abs(downPinY - centerHandle.point.y);
   const upClearance = Math.abs(upPinY - centerHandle.point.y);
 
   let stopPinDirection: 'down' | 'up' = 'down';
-  let stopPinY = normalizeZero(downPinY);
+  let stopPinY = downPinY;
   if (downClearance < minDisjoint && upClearance > downClearance + 0.5) {
     stopPinDirection = 'up';
-    stopPinY = normalizeZero(upPinY);
+    stopPinY = upPinY;
   }
 
   const rawStopHandles: RadialStopHandleLayout[] = [];
@@ -841,19 +1016,20 @@ export function computeRadialHandleLayout(
     for (let i = 0; i < colorStops.length; i += 1) {
       const stop = colorStops[i];
       const percent = getStopPercent(stop);
-      if (percent === null) {
+      if (percent === null || !Number.isFinite(percent)) {
         continue;
       }
-      const rayX = normalizeZero(geometry.center.x + geometry.rx * (percent / 100));
-      const clampedX = clampChannel(rayX, minX, maxX);
+      const rawRayX = geometry.center.x + geometry.rx * (percent / 100);
+      const clampedX = clampSignedFinite(rawRayX, minX, maxX);
       const clampDir: RadialClampDirection =
-        rayX < minX - 0.5 ? 'left' : rayX > maxX + 0.5 ? 'right' : null;
+        rawRayX < minX - 0.5 ? 'left' : rawRayX > maxX + 0.5 ? 'right' : null;
+      const safeRayX = Number.isFinite(rawRayX) ? normalizeZero(rawRayX) : clampedX;
       rawStopHandles.push({
         id: stop.id,
         index: i,
         percent,
-        rayPoint: { x: rayX, y: geometry.center.y },
-        handlePoint: { x: normalizeZero(clampedX), y: stopPinY },
+        rayPoint: { x: safeRayX, y: stopRayStart.y },
+        handlePoint: { x: clampedX, y: stopPinY },
         isSelected: stop.id === selectedStopId,
         isClamped: clampDir !== null,
         clampDirection: clampDir,
@@ -924,6 +1100,81 @@ export function computeRadialHandleLayout(
   };
 }
 
+export interface RadialRepeatingGuideLayout {
+  readonly startX: number;
+  readonly endX: number;
+  readonly y: number;
+  readonly showRing: boolean;
+  readonly ringRx: number;
+  readonly ringRy: number;
+}
+
+/**
+ * Computes strictly finite, stage-bounded SVG coordinates for the repeating
+ * radial base-period highlight span and optional cycle-boundary ellipse ring.
+ */
+export function computeRadialRepeatingGuide(
+  geometry: ResolvedRadialGeometry,
+  repeatingPeriod: {
+    readonly startPercent: number;
+    readonly endPercent: number;
+    readonly isDegenerate: boolean;
+  } | null,
+  stageWidth: number,
+  stageHeight: number,
+): RadialRepeatingGuideLayout | null {
+  if (
+    repeatingPeriod === null ||
+    repeatingPeriod.isDegenerate ||
+    !geometry.canEditStopsOnCanvas ||
+    !Number.isFinite(stageWidth) ||
+    stageWidth <= 0 ||
+    !Number.isFinite(stageHeight) ||
+    stageHeight <= 0 ||
+    !Number.isFinite(repeatingPeriod.startPercent) ||
+    !Number.isFinite(repeatingPeriod.endPercent)
+  ) {
+    return null;
+  }
+
+  const rawStartX = geometry.center.x + geometry.rx * (repeatingPeriod.startPercent / 100);
+  const rawEndX = geometry.center.x + geometry.rx * (repeatingPeriod.endPercent / 100);
+  if (Number.isNaN(rawStartX) || Number.isNaN(rawEndX)) {
+    return null;
+  }
+
+  const clampedStartX = clampSignedFinite(rawStartX, 0, stageWidth);
+  const clampedEndX = clampSignedFinite(rawEndX, 0, stageWidth);
+  const startX = Math.min(clampedStartX, clampedEndX);
+  const endX = Math.max(clampedStartX, clampedEndX);
+  const y = clampSignedFinite(geometry.center.y, 0, stageHeight);
+
+  const ringFactor = repeatingPeriod.endPercent / 100;
+  const ringRx = geometry.rx * ringFactor;
+  const ringRy = geometry.ry * ringFactor;
+  const showRing =
+    !geometry.isExtremeRadius &&
+    repeatingPeriod.endPercent > 0 &&
+    repeatingPeriod.endPercent < 100 &&
+    Math.abs(geometry.center.x) <= RADIAL_MAX_SVG_ELLIPSE_RADIUS &&
+    Math.abs(geometry.center.y) <= RADIAL_MAX_SVG_ELLIPSE_RADIUS &&
+    Number.isFinite(ringRx) &&
+    Number.isFinite(ringRy) &&
+    ringRx >= 0 &&
+    ringRy >= 0 &&
+    ringRx <= RADIAL_MAX_SVG_ELLIPSE_RADIUS &&
+    ringRy <= RADIAL_MAX_SVG_ELLIPSE_RADIUS;
+
+  return {
+    startX,
+    endX,
+    y,
+    showRing,
+    ringRx: showRing ? normalizeZero(ringRx) : 0,
+    ringRy: showRing ? normalizeZero(ringRy) : 0,
+  };
+}
+
 /**
  * Projects a stage x-coordinate onto the rightward radial gradient ray
  * (`0%` at `centerX`, `100%` at `centerX + rx`).
@@ -937,8 +1188,16 @@ export function projectPointToRadialStopPercent(
   if (!Number.isFinite(centerX) || !Number.isFinite(rx) || rx <= 0 || !Number.isFinite(pointX)) {
     return 0;
   }
-  const raw = normalizeZero(((pointX - centerX) / rx) * 100);
-  return options?.clamp === true ? clampChannel(raw, 0, 100) : raw;
+  const delta = pointX - centerX;
+  if (!Number.isFinite(delta)) {
+    return options?.clamp === true ? (pointX < centerX ? 0 : 100) : 0;
+  }
+  const raw = (delta / rx) * 100;
+  if (!Number.isFinite(raw)) {
+    return options?.clamp === true ? (delta < 0 ? 0 : 100) : 0;
+  }
+  const normalized = normalizeZero(raw);
+  return options?.clamp === true ? clampChannel(normalized, 0, 100) : normalized;
 }
 
 export function snapRadialCenterPercent(
@@ -949,10 +1208,20 @@ export function snapRadialCenterPercent(
   if (!Number.isFinite(value)) {
     return 50;
   }
-  const snapped =
-    Number.isFinite(step) && step > 0 ? normalizeZero(Math.round(value / step) * step) : value;
-  if (bounds !== undefined) {
-    return clampChannel(snapped, bounds.min, bounds.max);
+  let snapped = value;
+  if (Number.isFinite(step) && step > 0) {
+    const quotient = value / step;
+    if (Number.isFinite(quotient)) {
+      const candidate = Math.round(quotient) * step;
+      if (Number.isFinite(candidate)) {
+        snapped = candidate;
+      }
+    }
+  }
+  if (bounds !== undefined && Number.isFinite(bounds.min) && Number.isFinite(bounds.max)) {
+    const min = Math.min(bounds.min, bounds.max);
+    const max = Math.max(bounds.min, bounds.max);
+    return clampChannel(snapped, min, max);
   }
   return normalizeZero(snapped);
 }
@@ -965,7 +1234,15 @@ export function snapRadialRadiusValue(value: number, step: number): number {
   if (!Number.isFinite(step) || step <= 0) {
     return normalizeZero(nonNegative);
   }
-  return normalizeZero(Math.max(0, Math.round(nonNegative / step) * step));
+  const quotient = nonNegative / step;
+  if (!Number.isFinite(quotient)) {
+    return normalizeZero(nonNegative);
+  }
+  const candidate = Math.round(quotient) * step;
+  if (!Number.isFinite(candidate)) {
+    return normalizeZero(nonNegative);
+  }
+  return normalizeZero(Math.max(0, candidate));
 }
 
 export interface CenterDragOrigin {
@@ -989,14 +1266,33 @@ export function computeRelativeCenterDrag(
   clientY: number,
   shiftKey: boolean,
 ): { readonly xPercent: number; readonly yPercent: number } {
+  const fallbackX = Number.isFinite(origin.startCenterXPct)
+    ? normalizeZero(origin.startCenterXPct)
+    : 50;
+  const fallbackY = Number.isFinite(origin.startCenterYPct)
+    ? normalizeZero(origin.startCenterYPct)
+    : 50;
   const { previewRect, stageWidth, stageHeight, stagePadding } = origin;
-  if (previewRect.width <= 0 || previewRect.height <= 0) {
-    return { xPercent: origin.startCenterXPct, yPercent: origin.startCenterYPct };
+  if (
+    !Number.isFinite(previewRect.x) ||
+    !Number.isFinite(previewRect.y) ||
+    !Number.isFinite(previewRect.width) ||
+    !Number.isFinite(previewRect.height) ||
+    previewRect.width <= 0 ||
+    previewRect.height <= 0 ||
+    !Number.isFinite(stageWidth) ||
+    !Number.isFinite(stageHeight) ||
+    !Number.isFinite(stagePadding) ||
+    !Number.isFinite(origin.startClientX) ||
+    !Number.isFinite(origin.startClientY) ||
+    !Number.isFinite(clientX) ||
+    !Number.isFinite(clientY)
+  ) {
+    return { xPercent: fallbackX, yPercent: fallbackY };
   }
 
-  const rawX = origin.startCenterXPct + ((clientX - origin.startClientX) / previewRect.width) * 100;
-  const rawY =
-    origin.startCenterYPct + ((clientY - origin.startClientY) / previewRect.height) * 100;
+  const rawX = fallbackX + ((clientX - origin.startClientX) / previewRect.width) * 100;
+  const rawY = fallbackY + ((clientY - origin.startClientY) / previewRect.height) * 100;
 
   const minStageX = stagePadding;
   const maxStageX = Math.max(minStageX, stageWidth - stagePadding);
@@ -1008,13 +1304,24 @@ export function computeRelativeCenterDrag(
   const minPctY = ((minStageY - previewRect.y) / previewRect.height) * 100;
   const maxPctY = ((maxStageY - previewRect.y) / previewRect.height) * 100;
 
+  if (
+    !Number.isFinite(minPctX) ||
+    !Number.isFinite(maxPctX) ||
+    !Number.isFinite(minPctY) ||
+    !Number.isFinite(maxPctY)
+  ) {
+    return { xPercent: fallbackX, yPercent: fallbackY };
+  }
+
+  const clampedX = Number.isFinite(rawX) ? clampSignedFinite(rawX, minPctX, maxPctX) : fallbackX;
+  const clampedY = Number.isFinite(rawY) ? clampSignedFinite(rawY, minPctY, maxPctY) : fallbackY;
   const step = shiftKey ? 5 : 1;
   return {
-    xPercent: snapRadialCenterPercent(clampChannel(rawX, minPctX, maxPctX), step, {
+    xPercent: snapRadialCenterPercent(clampedX, step, {
       min: Math.ceil(minPctX),
       max: Math.floor(maxPctX),
     }),
-    yPercent: snapRadialCenterPercent(clampChannel(rawY, minPctY, maxPctY), step, {
+    yPercent: snapRadialCenterPercent(clampedY, step, {
       min: Math.ceil(minPctY),
       max: Math.floor(maxPctY),
     }),
@@ -1040,15 +1347,34 @@ export function computeRelativeRadiusDrag(
   clientCoord: number,
   shiftKey: boolean,
 ): number {
+  if (
+    !Number.isFinite(origin.startClientCoord) ||
+    !Number.isFinite(origin.startRadiusPx) ||
+    !Number.isFinite(clientCoord)
+  ) {
+    return 0;
+  }
   const deltaPx = origin.startClientCoord - clientCoord;
-  const nextRadiusPx = Math.max(0, origin.startRadiusPx + deltaPx);
+  if (!Number.isFinite(deltaPx)) {
+    return snapRadialRadiusValue(origin.startRadiusPx, origin.targetUnit === 'px' ? 1 : 1);
+  }
+  const sumPx = origin.startRadiusPx + deltaPx;
+  const nextRadiusPx = Number.isFinite(sumPx)
+    ? Math.max(0, sumPx)
+    : Math.max(0, origin.startRadiusPx);
   if (origin.targetUnit === 'px') {
     return snapRadialRadiusValue(nextRadiusPx, shiftKey ? 10 : 1);
   }
-  if (origin.axisPreviewSize <= 0) {
+  if (!Number.isFinite(origin.axisPreviewSize) || origin.axisPreviewSize <= 0) {
     return 0;
   }
   const nextPercent = (nextRadiusPx / origin.axisPreviewSize) * 100;
+  if (!Number.isFinite(nextPercent)) {
+    const startPercent = (Math.max(0, origin.startRadiusPx) / origin.axisPreviewSize) * 100;
+    return Number.isFinite(startPercent)
+      ? snapRadialRadiusValue(startPercent, shiftKey ? 5 : 1)
+      : 0;
+  }
   return snapRadialRadiusValue(nextPercent, shiftKey ? 5 : 1);
 }
 
@@ -1067,10 +1393,29 @@ export function computeRelativeStopDrag(
   clientX: number,
   shiftKey: boolean,
 ): number {
-  if (origin.startRxPx <= 0) {
-    return origin.startPercent;
+  const safeStartPercent = Number.isFinite(origin.startPercent)
+    ? clampChannel(origin.startPercent, 0, 100)
+    : 0;
+  if (
+    !Number.isFinite(origin.startClientX) ||
+    !Number.isFinite(origin.startRxPx) ||
+    origin.startRxPx <= 0 ||
+    !Number.isFinite(clientX)
+  ) {
+    return safeStartPercent;
   }
-  const raw = origin.startPercent + ((clientX - origin.startClientX) / origin.startRxPx) * 100;
+  const deltaPx = clientX - origin.startClientX;
+  if (!Number.isFinite(deltaPx)) {
+    return safeStartPercent;
+  }
+  const deltaPct = (deltaPx / origin.startRxPx) * 100;
+  if (!Number.isFinite(deltaPct)) {
+    return deltaPx >= 0 ? 100 : 0;
+  }
+  const raw = origin.startPercent + deltaPct;
+  if (!Number.isFinite(raw)) {
+    return deltaPct >= 0 ? 100 : 0;
+  }
   return snapPercent(raw, shiftKey ? 5 : 1);
 }
 
@@ -1079,6 +1424,9 @@ export function computeRelativeStopDrag(
  * - Circle: `length(round(rx), 'px')`
  * - Ellipse: `radii(x%, y%)` where untouched axes preserve 2-decimal precision
  *   to prevent visual shift during single-axis drag or Inspector switch.
+ *
+ * Returns `null` when inputs are invalid or intermediate unit conversion
+ * overflows to a non-finite value (never silently substitutes fallback sizes).
  */
 export function convertExtentToCustomSize(
   shape: RadialShape,
@@ -1090,26 +1438,134 @@ export function convertExtentToCustomSize(
     readonly axis: 'x' | 'y';
     readonly value: LengthPercentage;
   },
-): RadialSize {
+): RadialSize | null {
+  if (!Number.isFinite(rxPx) || !Number.isFinite(ryPx) || rxPx < 0 || ryPx < 0) {
+    return null;
+  }
+  if (
+    override !== undefined &&
+    (!Number.isFinite(override.value.value) || override.value.value < 0)
+  ) {
+    return null;
+  }
+
   if (shape === 'circle') {
     if (override?.axis === 'x' && override.value.unit !== '%') {
       return circleRadialRadiusSize(override.value);
     }
-    return circleRadialRadiusSize(length(Math.max(0, Math.round(rxPx)), 'px'));
+    const roundedRx = Math.round(rxPx);
+    if (!Number.isFinite(roundedRx)) {
+      return null;
+    }
+    return circleRadialRadiusSize(length(normalizeZero(Math.max(0, roundedRx)), 'px'));
   }
 
-  const safeW = previewWidth > 0 ? previewWidth : 100;
-  const safeH = previewHeight > 0 ? previewHeight : 100;
-  const defaultX = percentage(Math.max(0, roundTo2Decimals((rxPx / safeW) * 100)));
-  const defaultY = percentage(Math.max(0, roundTo2Decimals((ryPx / safeH) * 100)));
-
+  let nextX: LengthPercentage;
   if (override?.axis === 'x') {
-    return ellipseRadialRadiiSize(override.value, defaultY);
+    nextX = override.value;
+  } else {
+    if (!Number.isFinite(previewWidth) || previewWidth <= 0) {
+      return null;
+    }
+    const rawPctX = (rxPx / previewWidth) * 100;
+    if (!Number.isFinite(rawPctX)) {
+      return null;
+    }
+    const roundedX = roundTo2Decimals(Math.max(0, rawPctX));
+    if (!Number.isFinite(roundedX)) {
+      return null;
+    }
+    nextX = percentage(roundedX);
   }
+
+  let nextY: LengthPercentage;
   if (override?.axis === 'y') {
-    return ellipseRadialRadiiSize(defaultX, override.value);
+    nextY = override.value;
+  } else {
+    if (!Number.isFinite(previewHeight) || previewHeight <= 0) {
+      return null;
+    }
+    const rawPctY = (ryPx / previewHeight) * 100;
+    if (!Number.isFinite(rawPctY)) {
+      return null;
+    }
+    const roundedY = roundTo2Decimals(Math.max(0, rawPctY));
+    if (!Number.isFinite(roundedY)) {
+      return null;
+    }
+    nextY = percentage(roundedY);
   }
-  return ellipseRadialRadiiSize(defaultX, defaultY);
+
+  return ellipseRadialRadiiSize(nextX, nextY);
+}
+
+export type ExtentToCustomConversionResult =
+  | {
+      readonly conversionKind: 'exact';
+      readonly size: RadialSize;
+    }
+  | {
+      readonly conversionKind: 'fallback-replace';
+      readonly reason: RadialGeometryFailureReason;
+      readonly unsupportedUnits: readonly string[];
+      readonly replacementSize: RadialSize;
+    };
+
+/**
+ * Resolves an Extent-sized `RadialGradient` into a Custom `RadialSize` using
+ * its exact effective CSS radii for the given preview dimensions.
+ *
+ * When effective radii cannot be calculated (e.g. relative-unit center `10rem`,
+ * invalid preview dimensions, or arithmetic overflow), returns
+ * `conversionKind: 'fallback-replace'` with a suggested explicit replacement
+ * instead of silently replacing the model.
+ */
+export function resolveExtentToCustomConversion(
+  gradient: RadialGradient,
+  previewWidth: number,
+  previewHeight: number,
+): ExtentToCustomConversionResult {
+  const effectiveShape = resolveEffectiveRadialShape(gradient);
+  const replacementSize: RadialSize =
+    effectiveShape === 'circle'
+      ? circleRadialRadiusSize(createReplacementCirclePxRadius(previewWidth, previewHeight))
+      : ellipseRadialRadiiSize(percentage(50), percentage(50));
+
+  const geom = computeRadialGeometry(
+    gradient,
+    { x: 0, y: 0, width: previewWidth, height: previewHeight },
+    previewWidth,
+    previewHeight,
+  );
+  if (!geom.calculable) {
+    return {
+      conversionKind: 'fallback-replace',
+      reason: geom.reason,
+      unsupportedUnits: geom.unsupportedUnits,
+      replacementSize,
+    };
+  }
+
+  const converted = convertExtentToCustomSize(
+    effectiveShape,
+    geom.rx,
+    geom.ry,
+    previewWidth,
+    previewHeight,
+  );
+  if (converted === null) {
+    return {
+      conversionKind: 'fallback-replace',
+      reason: 'non-finite',
+      unsupportedUnits: [],
+      replacementSize,
+    };
+  }
+
+  return {
+    conversionKind: 'exact',
+    size: converted,
+  };
 }
 
 export interface ShapeSizeConversionResult {
@@ -1121,9 +1577,10 @@ export interface ShapeSizeConversionResult {
  * Converts a Custom `RadialSize` when toggling `circle` <-> `ellipse`:
  * - `circle -> ellipse`: duplicates the exact `Length` to both axes (0 visual change).
  * - `ellipse -> circle`:
- *   1. If both axes convert strictly to CSS px -> arithmetic mean `round((rx + ry) / 2) px`.
- *   2. Else if both axes share the same relative length unit (e.g. `rem`) -> mean in that unit.
- *   3. Else (unresolvable mixed relative units) -> never guesses; falls back safely to `farthest-corner`.
+ *   1. If both axes convert strictly to finite CSS px -> overflow-safe arithmetic mean `round((rx + ry) / 2) px`.
+ *   2. Else if both axes share the same finite length unit (e.g. `rem`) -> overflow-safe mean in that unit.
+ *   3. Else (unresolvable mixed relative units or overflow) -> never guesses; signals `fallback-extent` (`farthest-corner`)
+ *      so callers can require explicit user confirmation rather than silently replacing Custom radii.
  */
 export function convertCustomRadialSizeForShape(
   currentSize: RadialSize,
@@ -1139,6 +1596,12 @@ export function convertCustomRadialSizeForShape(
     if (currentSize.kind === 'radii') {
       return { size: currentSize, conversionKind: 'exact' };
     }
+    if (!Number.isFinite(currentSize.radius.value) || currentSize.radius.value < 0) {
+      return {
+        size: radialExtentSize('farthest-corner'),
+        conversionKind: 'fallback-extent',
+      };
+    }
     return {
       size: ellipseRadialRadiiSize(currentSize.radius, currentSize.radius),
       conversionKind: 'exact',
@@ -1150,33 +1613,47 @@ export function convertCustomRadialSizeForShape(
     return { size: currentSize, conversionKind: 'exact' };
   }
 
+  if (
+    !Number.isFinite(currentSize.x.value) ||
+    !Number.isFinite(currentSize.y.value) ||
+    currentSize.x.value < 0 ||
+    currentSize.y.value < 0
+  ) {
+    return {
+      size: radialExtentSize('farthest-corner'),
+      conversionKind: 'fallback-extent',
+    };
+  }
+
   const rxPx = resolveLengthPercentageToCssPx(currentSize.x, previewWidth);
   const ryPx = resolveLengthPercentageToCssPx(currentSize.y, previewHeight);
   if (rxPx !== null && ryPx !== null) {
-    const meanPx = Math.max(0, Math.round((rxPx + ryPx) / 2));
-    return {
-      size: circleRadialRadiusSize(length(meanPx, 'px')),
-      conversionKind: 'exact',
-    };
+    const meanPxRaw = safeArithmeticMean(rxPx, ryPx);
+    if (meanPxRaw !== null) {
+      const meanPx = Math.round(Math.max(0, meanPxRaw));
+      if (Number.isFinite(meanPx)) {
+        return {
+          size: circleRadialRadiusSize(length(normalizeZero(meanPx), 'px')),
+          conversionKind: 'exact',
+        };
+      }
+    }
   }
 
-  if (
-    currentSize.x.unit === currentSize.y.unit &&
-    isLengthUnit(currentSize.x.unit) &&
-    Number.isFinite(currentSize.x.value) &&
-    Number.isFinite(currentSize.y.value)
-  ) {
-    const meanValue = Math.max(
-      0,
-      roundTo2Decimals((currentSize.x.value + currentSize.y.value) / 2),
-    );
-    return {
-      size: circleRadialRadiusSize(length(meanValue, currentSize.x.unit)),
-      conversionKind: 'preserved-unit',
-    };
+  if (currentSize.x.unit === currentSize.y.unit && isLengthUnit(currentSize.x.unit)) {
+    const meanRaw = safeArithmeticMean(currentSize.x.value, currentSize.y.value);
+    if (meanRaw !== null) {
+      const meanValue = roundTo2Decimals(Math.max(0, meanRaw));
+      if (Number.isFinite(meanValue)) {
+        return {
+          size: circleRadialRadiusSize(length(meanValue, currentSize.x.unit)),
+          conversionKind: 'preserved-unit',
+        };
+      }
+    }
   }
 
-  // Never guess pixel values for mixed/unresolvable relative units
+  // Never guess pixel values for mixed/unresolvable relative units or overflowed values
   return {
     size: radialExtentSize('farthest-corner'),
     conversionKind: 'fallback-extent',
@@ -1186,14 +1663,15 @@ export function convertCustomRadialSizeForShape(
 /**
  * Strictly converts an Ellipse radius value between `%` and `px` (or from an
  * absolute CSS length to `%`/`px`). Returns `null` for relative units (`em`,
- * `rem`, `vw`, etc.) so guessed conversions are strictly forbidden.
+ * `rem`, `vw`, etc.) or intermediate overflow so guessed/non-finite values
+ * are strictly forbidden.
  */
 export function convertEllipseRadiusUnitExact(
   current: LengthPercentage,
   nextUnit: '%' | 'px',
   axisPreviewSize: number,
 ): LengthPercentage | null {
-  if (!Number.isFinite(current.value)) {
+  if (!Number.isFinite(current.value) || current.value < 0) {
     return null;
   }
   if (current.unit === nextUnit) {
@@ -1204,24 +1682,34 @@ export function convertEllipseRadiusUnitExact(
     return null;
   }
   if (nextUnit === 'px') {
-    return length(Math.max(0, roundTo2Decimals(px)), 'px');
+    const roundedPx = roundTo2Decimals(Math.max(0, px));
+    return Number.isFinite(roundedPx) ? length(roundedPx, 'px') : null;
   }
   if (!Number.isFinite(axisPreviewSize) || axisPreviewSize <= 0) {
     return null;
   }
-  return percentage(Math.max(0, roundTo2Decimals((px / axisPreviewSize) * 100)));
+  const rawPct = (px / axisPreviewSize) * 100;
+  if (!Number.isFinite(rawPct)) {
+    return null;
+  }
+  const roundedPct = roundTo2Decimals(Math.max(0, rawPct));
+  return Number.isFinite(roundedPct) ? percentage(roundedPct) : null;
 }
 
 /**
  * Strictly converts an absolute CSS `<length>` to `px`.
- * Returns `null` for relative length units (`em`, `rem`, `vw`, etc.).
+ * Returns `null` for relative length units (`em`, `rem`, `vw`, etc.) or overflow.
  */
 export function convertLengthToPxExact(current: Length): Length | null {
+  if (!Number.isFinite(current.value) || current.value < 0) {
+    return null;
+  }
   const px = resolveLengthToCssPx(current);
   if (px === null) {
     return null;
   }
-  return length(Math.max(0, roundTo2Decimals(px)), 'px');
+  const roundedPx = roundTo2Decimals(Math.max(0, px));
+  return Number.isFinite(roundedPx) ? length(roundedPx, 'px') : null;
 }
 
 /**
@@ -1232,13 +1720,14 @@ export function createReplacementCirclePxRadius(
   previewWidth: number,
   previewHeight: number,
 ): Length {
-  const validMin =
+  const halfMin =
     Number.isFinite(previewWidth) &&
     Number.isFinite(previewHeight) &&
     previewWidth > 0 &&
     previewHeight > 0
       ? Math.round(Math.min(previewWidth, previewHeight) / 2)
       : 100;
+  const validMin = Number.isFinite(halfMin) ? halfMin : 100;
   return length(Math.max(1, validMin), 'px');
 }
 
