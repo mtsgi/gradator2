@@ -990,3 +990,626 @@ test.describe('Real mouse hit-testing, pointer capture, outside pointerup, and c
     await expect(cssOutput).toContainText(/rgb\(56 189 248\) (49|50|51)%/);
   });
 });
+
+interface RecordedTouchEvent {
+  readonly type: string;
+  readonly targetTestId: string | null;
+  readonly scrollY: number;
+}
+
+test.describe('Mobile real CDP touch drag, crossing, cancel, multi-touch, and outside scrolling', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test('sustains multi-second CDP touch drags on Canvas stop (unselected) and angle handle without scroll takeover or pointercancel', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    // Open Color tab so document is vertically scrollable while Canvas + StopTrack remain visible
+    await page.getByTestId('mobile-tab-color').tap();
+    const isScrollable = await page.evaluate(
+      () => document.documentElement.scrollHeight > window.innerHeight + 200,
+    );
+    expect(isScrollable).toBe(true);
+
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      const log: RecordedTouchEvent[] = [];
+      (window as unknown as { __touchDiag: RecordedTouchEvent[] }).__touchDiag = log;
+      for (const type of [
+        'gotpointercapture',
+        'lostpointercapture',
+        'pointercancel',
+        'pointerup',
+        'scroll',
+      ]) {
+        window.addEventListener(
+          type,
+          (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            log.push({
+              type,
+              targetTestId: target?.getAttribute('data-testid') ?? null,
+              scrollY: Math.round(window.scrollY),
+            });
+          },
+          { capture: true, passive: true },
+        );
+      }
+    });
+
+    const cdp = await page.context().newCDPSession(page);
+    const previewBox = await page.getByTestId('gradient-preview-box').boundingBox();
+    const stop2Box = await page.getByTestId('canvas-stop-handle-stop-2').boundingBox();
+    if (!previewBox || !stop2Box) {
+      throw new Error('Expected mobile previewBox and stop-2 box');
+    }
+
+    // 1. Long (~1.6s) real CDP touch drag on UNSELECTED Canvas stop-2 moving upward (scrollable direction)
+    //    and drifting laterally off the diagonal handle to prove static SVG pointer capture holds
+    const startX = stop2Box.x + stop2Box.width / 2;
+    const startY = stop2Box.y + stop2Box.height / 2;
+    const centerX = previewBox.x + previewBox.width / 2;
+    const centerY = previewBox.y + previewBox.height / 2;
+
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: startX, y: startY, id: 1, radiusX: 10, radiusY: 10 }],
+    });
+    const steps = 32;
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps;
+      await page.waitForTimeout(50);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [
+          {
+            // Move upward/inward toward center while adding a 28px perpendicular drift
+            x: startX + (centerX - startX) * t + 28 * Math.sin(t * Math.PI),
+            y: startY + (centerY - startY) * t - 28 * Math.sin(t * Math.PI),
+            id: 1,
+            radiusX: 10,
+            radiusY: 10,
+          },
+        ],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(80);
+
+    const stopDragLog = await page.evaluate(() => {
+      const w = window as unknown as { __touchDiag: RecordedTouchEvent[] };
+      const copy = [...w.__touchDiag];
+      w.__touchDiag.length = 0;
+      return copy;
+    });
+    expect(stopDragLog.filter((item) => item.type === 'pointercancel')).toEqual([]);
+    expect(stopDragLog.filter((item) => item.type === 'scroll')).toEqual([]);
+    expect(
+      stopDragLog.some(
+        (item) => item.type === 'gotpointercapture' && item.targetTestId === 'linear-canvas-guide',
+      ),
+    ).toBe(true);
+    // Capture must not be lost before pointerup
+    const upIdx = stopDragLog.findIndex((item) => item.type === 'pointerup');
+    const lostIdx = stopDragLog.findIndex((item) => item.type === 'lostpointercapture');
+    expect(upIdx).toBeGreaterThan(-1);
+    expect(lostIdx).toBeGreaterThanOrEqual(upIdx);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    await page.getByTestId('mobile-tab-css').tap();
+    const cssOutput = page.getByTestId('gradient-css');
+    await expect(cssOutput).toContainText(/rgb\(139 92 246\) (4[89]|5[012])%/);
+    await expect(page.getByTestId('gradient-preview')).toHaveCSS(
+      'background-image',
+      /linear-gradient\(135deg,.*(4[89]|5[012])%/,
+    );
+
+    // 2. Long (~1.2s) real CDP touch drag on Canvas angle handle moving upward (scrollable direction)
+    await page.getByTestId('mobile-tab-color').tap();
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      (window as unknown as { __touchDiag: RecordedTouchEvent[] }).__touchDiag.length = 0;
+    });
+
+    const angleBox = await page.getByTestId('canvas-angle-handle').boundingBox();
+    if (!angleBox) {
+      throw new Error('Expected mobile angle handle box');
+    }
+    const ax = angleBox.x + angleBox.width / 2;
+    const ay = angleBox.y + angleBox.height / 2;
+
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: ax, y: ay, id: 2, radiusX: 10, radiusY: 10 }],
+    });
+    for (let i = 1; i <= 24; i += 1) {
+      const t = i / 24;
+      await page.waitForTimeout(50);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: ax, y: ay - 110 * t, id: 2, radiusX: 10, radiusY: 10 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(80);
+
+    const angleLog = await page.evaluate(
+      () => (window as unknown as { __touchDiag: RecordedTouchEvent[] }).__touchDiag,
+    );
+    expect(angleLog.filter((item) => item.type === 'pointercancel')).toEqual([]);
+    expect(angleLog.filter((item) => item.type === 'scroll')).toEqual([]);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    await page.getByTestId('mobile-tab-css').tap();
+    const cssAfterAngle = (await cssOutput.textContent()) ?? '';
+    expect(cssAfterAngle).not.toContain('linear-gradient(135deg,');
+    expect(cssAfterAngle).toMatch(/linear-gradient\(\d+deg,/);
+  });
+
+  test('sustains Stop crossing over real CDP touch on both Canvas and StopTrack (including backward crossing with vertical drift)', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.getByTestId('mobile-tab-color').tap();
+    // Create 4 stops: stop-1@0%, stop-3@50%, stop-4@75%, stop-2@100%
+    await page.getByTestId('track-add-stop').tap();
+    await page.getByTestId('track-add-stop').tap();
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      const log: RecordedTouchEvent[] = [];
+      (window as unknown as { __touchDiag: RecordedTouchEvent[] }).__touchDiag = log;
+      for (const type of [
+        'gotpointercapture',
+        'lostpointercapture',
+        'pointercancel',
+        'pointerup',
+        'scroll',
+      ]) {
+        window.addEventListener(
+          type,
+          (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            log.push({
+              type,
+              targetTestId: target?.getAttribute('data-testid') ?? null,
+              scrollY: Math.round(window.scrollY),
+            });
+          },
+          { capture: true, passive: true },
+        );
+      }
+    });
+
+    const cdp = await page.context().newCDPSession(page);
+
+    // 1. StopTrack backward crossing: drag stop-4 (75%) across stop-3 (50%) down to ~15%
+    //    with vertical drift over ~1.5s — verifies DOM reorder does NOT drop capture mid-drag
+    const barBox = await page.getByTestId('stop-track-bar').boundingBox();
+    const trackStop4Box = await page.getByTestId('track-stop-handle-stop-4').boundingBox();
+    if (!barBox || !trackStop4Box) {
+      throw new Error('Expected StopTrack bar and stop-4 handle boxes');
+    }
+    const txStart = trackStop4Box.x + trackStop4Box.width / 2;
+    const tyStart = trackStop4Box.y + trackStop4Box.height / 2;
+    const txTarget = barBox.x + barBox.width * 0.15;
+
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: txStart, y: tyStart, id: 10, radiusX: 10, radiusY: 10 }],
+    });
+    for (let i = 1; i <= 30; i += 1) {
+      const t = i / 30;
+      await page.waitForTimeout(50);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [
+          {
+            x: txStart + (txTarget - txStart) * t,
+            y: tyStart - 60 * t,
+            id: 10,
+            radiusX: 10,
+            radiusY: 10,
+          },
+        ],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(80);
+
+    const trackLog = await page.evaluate(() => {
+      const w = window as unknown as { __touchDiag: RecordedTouchEvent[] };
+      const copy = [...w.__touchDiag];
+      w.__touchDiag.length = 0;
+      return copy;
+    });
+    expect(trackLog.filter((item) => item.type === 'pointercancel')).toEqual([]);
+    expect(trackLog.filter((item) => item.type === 'scroll')).toEqual([]);
+    expect(
+      trackLog.some(
+        (item) => item.type === 'gotpointercapture' && item.targetTestId === 'stop-track-bar',
+      ),
+    ).toBe(true);
+    const trackUpIdx = trackLog.findIndex((item) => item.type === 'pointerup');
+    const trackLostIdx = trackLog.findIndex((item) => item.type === 'lostpointercapture');
+    expect(trackUpIdx).toBeGreaterThan(-1);
+    expect(trackLostIdx).toBeGreaterThanOrEqual(trackUpIdx);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    await page.getByTestId('mobile-tab-css').tap();
+    const cssOutput = page.getByTestId('gradient-css');
+    // stop-4 crossed stop-3 (50%) cleanly to ~15% (never aborted at 49%)
+    await expect(cssOutput).toContainText(
+      /0%, rgb\(56 189 248\) (1[34567])%, rgb\(56 189 248\) 50%, rgb\(139 92 246\) 100%/,
+    );
+    await expect(page.getByTestId('stop-track-fill')).toHaveCSS(
+      'background-image',
+      /linear-gradient\(90deg,.*(1[34567])%.*50%/,
+    );
+
+    // 2. Canvas forward crossing: drag unselected stop-1 (0%) across stop-4 (~15%) & stop-3 (50%) to ~80%
+    await page.getByTestId('mobile-tab-color').tap();
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      (window as unknown as { __touchDiag: RecordedTouchEvent[] }).__touchDiag.length = 0;
+    });
+    const canvasStop1Box = await page.getByTestId('canvas-stop-handle-stop-1').boundingBox();
+    const canvasStop2Box = await page.getByTestId('canvas-stop-handle-stop-2').boundingBox();
+    if (!canvasStop1Box || !canvasStop2Box) {
+      throw new Error('Expected Canvas stop-1 and stop-2 boxes');
+    }
+    const cs1x = canvasStop1Box.x + canvasStop1Box.width / 2;
+    const cs1y = canvasStop1Box.y + canvasStop1Box.height / 2;
+    const cs2x = canvasStop2Box.x + canvasStop2Box.width / 2;
+    const cs2y = canvasStop2Box.y + canvasStop2Box.height / 2;
+
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: cs1x, y: cs1y, id: 11, radiusX: 10, radiusY: 10 }],
+    });
+    for (let i = 1; i <= 25; i += 1) {
+      const t = i / 25;
+      await page.waitForTimeout(50);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [
+          {
+            x: cs1x + (cs2x - cs1x) * 0.8 * t,
+            y: cs1y + (cs2y - cs1y) * 0.8 * t,
+            id: 11,
+            radiusX: 10,
+            radiusY: 10,
+          },
+        ],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(80);
+
+    const canvasLog = await page.evaluate(
+      () => (window as unknown as { __touchDiag: RecordedTouchEvent[] }).__touchDiag,
+    );
+    expect(canvasLog.filter((item) => item.type === 'pointercancel')).toEqual([]);
+    expect(canvasLog.filter((item) => item.type === 'scroll')).toEqual([]);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    await page.getByTestId('mobile-tab-css').tap();
+    await expect(cssOutput).toContainText(
+      /(1[34567])%, rgb\(56 189 248\) 50%, rgb\(56 189 248\) (7[89]|8[012])%, rgb\(139 92 246\) 100%/,
+    );
+  });
+
+  test('preserves real CDP touchCancel rollback, multi-touch isolation, and normal page scrolling outside Stop controls', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.getByTestId('mobile-tab-color').tap();
+
+    const cdp = await page.context().newCDPSession(page);
+    const cssOutput = page.getByTestId('gradient-css');
+    const initialCss =
+      'background-image: linear-gradient(135deg, rgb(56 189 248) 0%, rgb(139 92 246) 100%);';
+    await expect(cssOutput).toHaveText(initialCss);
+
+    // 1. Real CDP touchCancel during Canvas stop drag reverts cleanly
+    const s1Box = await page.getByTestId('canvas-stop-handle-stop-1').boundingBox();
+    const s2Box = await page.getByTestId('canvas-stop-handle-stop-2').boundingBox();
+    if (!s1Box || !s2Box) {
+      throw new Error('Expected Canvas stop boxes');
+    }
+    const sx = s1Box.x + s1Box.width / 2;
+    const sy = s1Box.y + s1Box.height / 2;
+    const mx = (sx + s2Box.x + s2Box.width / 2) / 2;
+    const my = (sy + s2Box.y + s2Box.height / 2) / 2;
+
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: sx, y: sy, id: 20 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: mx, y: my, id: 20 }],
+    });
+    await expect(cssOutput).not.toHaveText(initialCss);
+
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchCancel',
+      touchPoints: [],
+    });
+    await expect(cssOutput).toHaveText(initialCss);
+
+    // 2. Multi-touch isolation on StopTrack: secondary finger touching stop-2 does not hijack primary stop-1 drag
+    const barBox = await page.getByTestId('stop-track-bar').boundingBox();
+    const track1Box = await page.getByTestId('track-stop-handle-stop-1').boundingBox();
+    const track2Box = await page.getByTestId('track-stop-handle-stop-2').boundingBox();
+    if (!barBox || !track1Box || !track2Box) {
+      throw new Error('Expected StopTrack boxes');
+    }
+    const t1x = track1Box.x + track1Box.width / 2;
+    const t1y = track1Box.y + track1Box.height / 2;
+    const t2x = track2Box.x + track2Box.width / 2;
+    const t2y = track2Box.y + track2Box.height / 2;
+    const target30X = barBox.x + barBox.width * 0.3;
+
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: t1x, y: t1y, id: 21 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: barBox.x + barBox.width * 0.15, y: t1y, id: 21 }],
+    });
+    // Second finger presses & moves on stop-2 then lifts
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [
+        { x: barBox.x + barBox.width * 0.15, y: t1y, id: 21 },
+        { x: t2x, y: t2y, id: 22 },
+      ],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [
+        { x: target30X, y: t1y, id: 21 },
+        { x: barBox.x + barBox.width * 0.6, y: t2y, id: 22 },
+      ],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [{ x: target30X, y: t1y, id: 21 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+
+    await expect(cssOutput).toContainText(/rgb\(56 189 248\) (29|30|31)%, rgb\(139 92 246\) 100%/);
+
+    // 3. Outside Stop/Angle areas MUST scroll the page normally via touch
+    // 3a. Swipe upward starting on empty preview area (bottom-left of preview, away from 135deg diagonal)
+    const previewBox = await page.getByTestId('gradient-preview-box').boundingBox();
+    if (!previewBox) {
+      throw new Error('Expected preview box');
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const scrollStartX = previewBox.x + 18;
+    const scrollStartY = previewBox.y + previewBox.height - 18;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: scrollStartX, y: scrollStartY, id: 23 }],
+    });
+    for (let i = 1; i <= 15; i += 1) {
+      await page.waitForTimeout(20);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: scrollStartX, y: scrollStartY - i * 8, id: 23 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(60);
+    const scrollAfterPreview = await page.evaluate(() => window.scrollY);
+    expect(scrollAfterPreview).toBeGreaterThan(40);
+
+    // 3b. With Guide hidden, swiping across the exact center of the preview scrolls normally
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByTestId('canvas-guide-toggle').tap();
+    await expect(page.getByTestId('linear-canvas-guide')).toHaveCount(0);
+    const centerX = previewBox.x + previewBox.width / 2;
+    const centerY = previewBox.y + previewBox.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: centerX, y: centerY, id: 24 }],
+    });
+    for (let i = 1; i <= 15; i += 1) {
+      await page.waitForTimeout(20);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: centerX, y: centerY - i * 8, id: 24 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(60);
+    const scrollWithGuideHidden = await page.evaluate(() => window.scrollY);
+    expect(scrollWithGuideHidden).toBeGreaterThan(40);
+  });
+});
+
+test.describe('Mobile full-width 4-tab layout, responsive breakpoints, and Lucide icon integration', () => {
+  for (const width of [375, 390] as const) {
+    test.describe(`Mobile ${width}px viewport`, () => {
+      test.use({
+        viewport: { width, height: width === 375 ? 667 : 844 },
+        hasTouch: true,
+        isMobile: true,
+      });
+
+      test('renders all 4 tab panels at full available width with consistent spacing, zero overflow, and non-overlapping inputs', async ({
+        page,
+      }) => {
+        await page.goto('/');
+
+        const tabsBox = await page.getByTestId('mobile-tabs').boundingBox();
+        const canvasBox = await page.locator('.workspace-canvas').boundingBox();
+        if (!tabsBox || !canvasBox) {
+          throw new Error('Expected mobile tabs and canvas boxes');
+        }
+        expect(Math.abs(tabsBox.width - canvasBox.width)).toBeLessThanOrEqual(1);
+
+        const panelGaps: number[] = [];
+        for (const tabId of ['gradient', 'stops', 'color', 'css'] as const) {
+          await page.getByTestId(`mobile-tab-${tabId}`).tap();
+
+          const panelMetrics = await page.evaluate((id) => {
+            const panel = document.getElementById(`mobile-panel-${id}`);
+            const tabs = document.querySelector('[data-testid="mobile-tabs"]');
+            if (!panel || !tabs) {
+              return null;
+            }
+            const panelRect = panel.getBoundingClientRect();
+            const tabsRect = tabs.getBoundingClientRect();
+            return {
+              left: panelRect.left,
+              width: panelRect.width,
+              gapFromTabs: panelRect.top - tabsRect.bottom,
+              overflow: document.documentElement.scrollWidth > window.innerWidth,
+            };
+          }, tabId);
+
+          if (!panelMetrics) {
+            throw new Error(`Expected panel metrics for tab ${tabId}`);
+          }
+          expect(panelMetrics.overflow).toBe(false);
+          expect(Math.abs(panelMetrics.width - tabsBox.width)).toBeLessThanOrEqual(1);
+          expect(Math.abs(panelMetrics.left - tabsBox.x)).toBeLessThanOrEqual(1);
+          panelGaps.push(panelMetrics.gapFromTabs);
+        }
+
+        // No extra ghost gap on Color or CSS tabs from hidden wrappers / empty grid rows
+        for (const gap of panelGaps) {
+          expect(gap).toBeGreaterThanOrEqual(6);
+          expect(gap).toBeLessThanOrEqual(10);
+        }
+
+        // Verify Stops tab with long decimal position (35.55%) has zero overflow & non-overlapping `%` suffix
+        await page.getByTestId('mobile-tab-stops').tap();
+        const stop2Input = page.getByRole('spinbutton', { name: 'ストップ 2 の位置' });
+        await stop2Input.fill('35.55');
+        await stop2Input.press('Enter');
+
+        const stopInputCheck = await page.evaluate(() => {
+          const item = document.querySelector('[data-testid="stop-item-stop-2"]');
+          const suffix = item?.querySelector('.ui-number-field__suffix');
+          const incBtn = item?.querySelector('button[aria-label$="を増やす"]');
+          if (!suffix || !incBtn) {
+            return null;
+          }
+          const suffixRect = suffix.getBoundingClientRect();
+          const incRect = incBtn.getBoundingClientRect();
+          return {
+            suffixRight: suffixRect.right,
+            incLeft: incRect.left,
+            overflow: document.documentElement.scrollWidth > window.innerWidth,
+          };
+        });
+        if (!stopInputCheck) {
+          throw new Error('Expected stop-2 number field suffix and increment button');
+        }
+        expect(stopInputCheck.overflow).toBe(false);
+        expect(stopInputCheck.suffixRight).toBeLessThanOrEqual(stopInputCheck.incLeft + 1);
+
+        // Verify mobile touch targets meet 44px minimum and Lucide icons render inside tabs & toolbar
+        for (const testId of [
+          'mobile-tab-gradient',
+          'mobile-tab-stops',
+          'mobile-tab-color',
+          'mobile-tab-css',
+          'kind-btn-linear',
+          'toolbar-copy-css',
+          'canvas-guide-toggle',
+          'stop-move-prev-stop-1',
+          'stop-duplicate-stop-1',
+        ]) {
+          const el = page.getByTestId(testId);
+          const box = await el.boundingBox();
+          if (!box) {
+            throw new Error(`Expected boundingBox for ${testId}`);
+          }
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          await expect(el.locator('svg.lucide')).toHaveCount(1);
+          await expect(el.locator('svg.lucide')).toHaveAttribute('aria-hidden', 'true');
+        }
+
+        // Verify Copy CSS success icon swap and zero horizontal overflow even with longer "コピーしました" label
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText: async () => {} },
+            configurable: true,
+          });
+        });
+        await page.getByTestId('toolbar-copy-css').tap();
+        await expect(page.getByTestId('toolbar-copy-css')).toContainText('コピーしました');
+        const hasOverflowCopied = await page.evaluate(
+          () => document.documentElement.scrollWidth > window.innerWidth,
+        );
+        expect(hasOverflowCopied).toBe(false);
+      });
+    });
+  }
+
+  test('preserves foldable intermediate (680px) and desktop (1280px) layouts with accessible Lucide icons', async ({
+    page,
+  }) => {
+    // Foldable intermediate width (680px): 2-column inspector, no mobile tab bar, zero overflow
+    await page.setViewportSize({ width: 680, height: 900 });
+    await page.goto('/');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+    ).toBe(false);
+    await expect(page.getByTestId('mobile-tabs')).toHaveCount(0);
+    await expect(page.getByTestId('selected-color-panel')).toBeVisible();
+
+    // Desktop width (1280px): verify Lucide icons across editor controls & disabled state preservation
+    await page.setViewportSize({ width: 1280, height: 860 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+    ).toBe(false);
+
+    const iconControlIds = [
+      'kind-btn-linear',
+      'kind-btn-radial',
+      'kind-btn-conic',
+      'toolbar-copy-css',
+      'canvas-guide-toggle',
+      'track-add-stop',
+      'stop-list-add',
+      'stop-move-prev-stop-1',
+      'stop-move-next-stop-1',
+      'stop-duplicate-stop-1',
+      'stop-remove-stop-1',
+      'angle-preset-0',
+      'angle-preset-135',
+      'panel-copy-css',
+    ] as const;
+
+    for (const testId of iconControlIds) {
+      const control = page.getByTestId(testId);
+      await expect(control.locator('svg.lucide')).toHaveCount(1);
+      await expect(control.locator('svg.lucide')).toHaveAttribute('aria-hidden', 'true');
+    }
+
+    // Radial / Conic remain clearly disabled and non-interactive
+    await expect(page.getByTestId('kind-btn-radial')).toBeDisabled();
+    await expect(page.getByTestId('kind-btn-conic')).toBeDisabled();
+
+    // Guide toggle swaps icon cleanly while keeping accessible label and state
+    const guideToggle = page.getByTestId('canvas-guide-toggle');
+    await expect(guideToggle).toContainText('ガイド: 表示');
+    await guideToggle.click();
+    await expect(guideToggle).toContainText('ガイド: 非表示');
+    await expect(guideToggle.locator('svg.lucide')).toHaveCount(1);
+  });
+});

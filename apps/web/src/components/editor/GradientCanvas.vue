@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Eye, EyeOff } from '@lucide/vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   CANVAS_ANGLE_HANDLE_OFFSET,
@@ -105,7 +106,9 @@ const previewFillStyle = computed(() => ({
         data-testid="canvas-guide-toggle"
         @click="emit('update:showGuide', !showGuide)"
       >
-        ガイド: {{ showGuide ? '表示' : '非表示' }}
+        <Eye v-if="showGuide" :size="16" class="ui-icon" aria-hidden="true" />
+        <EyeOff v-else :size="16" class="ui-icon" aria-hidden="true" />
+        <span>ガイド: {{ showGuide ? '表示' : '非表示' }}</span>
       </button>
     </div>
 
@@ -190,6 +193,9 @@ const previewFillStyle = computed(() => ({
 }
 
 .gradient-canvas__guide-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
   min-height: 1.75rem;
   padding: 0 var(--space-sm);
   border: 1px solid var(--color-border);
@@ -198,6 +204,7 @@ const previewFillStyle = computed(() => ({
   color: var(--color-text-muted);
   font-size: var(--text-xs);
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
 

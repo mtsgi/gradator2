@@ -142,7 +142,7 @@ function handlePointerDown(event: PointerEvent): void {
   const next = getSvFromPointer(event);
   lastSv = next;
   emit('update:sv', next, gestureId);
-  thumbRef.value?.focus();
+  thumbRef.value?.focus({ preventScroll: true });
 }
 
 function handlePointerMove(event: PointerEvent): void {
@@ -362,6 +362,7 @@ onBeforeUnmount(() => {
       @pointerup="handlePointerUp"
       @pointercancel="handlePointerCancel"
       @lostpointercapture="handleLostPointerCapture"
+      @contextmenu.prevent
     >
       <div
         ref="thumbRef"
@@ -439,7 +440,9 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border-strong);
   touch-action: none;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
   cursor: crosshair;
 }
 

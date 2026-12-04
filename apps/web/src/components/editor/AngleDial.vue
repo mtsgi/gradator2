@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import {
+  ArrowDown,
+  ArrowDownLeft,
+  ArrowDownRight,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpLeft,
+  ArrowUpRight,
+} from '@lucide/vue';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { normalizeHue } from '../../lib/color-adapter.ts';
 import { computeAngleFromCenter, snapAngleDegrees } from '../../lib/linear-geometry.ts';
@@ -20,14 +30,14 @@ const emit = defineEmits<{
 }>();
 
 const ANGLE_PRESETS = [
-  { degrees: 0, symbol: '↑', label: '0度（上）' },
-  { degrees: 45, symbol: '↗', label: '45度（右上）' },
-  { degrees: 90, symbol: '→', label: '90度（右）' },
-  { degrees: 135, symbol: '↘', label: '135度（右下）' },
-  { degrees: 180, symbol: '↓', label: '180度（下）' },
-  { degrees: 225, symbol: '↙', label: '225度（左下）' },
-  { degrees: 270, symbol: '←', label: '270度（左）' },
-  { degrees: 315, symbol: '↖', label: '315度（左上）' },
+  { degrees: 0, icon: ArrowUp, label: '0度（上）' },
+  { degrees: 45, icon: ArrowUpRight, label: '45度（右上）' },
+  { degrees: 90, icon: ArrowRight, label: '90度（右）' },
+  { degrees: 135, icon: ArrowDownRight, label: '135度（右下）' },
+  { degrees: 180, icon: ArrowDown, label: '180度（下）' },
+  { degrees: 225, icon: ArrowDownLeft, label: '225度（左下）' },
+  { degrees: 270, icon: ArrowLeft, label: '270度（左）' },
+  { degrees: 315, icon: ArrowUpLeft, label: '315度（左上）' },
 ] as const;
 
 const DIAL_CENTER = 36;
@@ -76,6 +86,16 @@ function computePointerAngle(event: PointerEvent): number | null {
   return snapAngleDegrees(raw, event.shiftKey ? 15 : 1);
 }
 
+function focusWithoutScroll(el: Element): void {
+  if (el instanceof SVGElement || el instanceof HTMLElement) {
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+  }
+}
+
 function setCaptureSafely(el: Element, pointerId: number): void {
   try {
     el.setPointerCapture(pointerId);
@@ -108,9 +128,7 @@ function handlePointerDown(event: PointerEvent): void {
 
   const target = event.currentTarget as Element;
   setCaptureSafely(target, event.pointerId);
-  if (target instanceof SVGElement || target instanceof HTMLElement) {
-    target.focus();
-  }
+  focusWithoutScroll(target);
 
   const gestureId = createGestureId();
   const nextDegrees = computePointerAngle(event) ?? normalizedAngle.value;
@@ -246,6 +264,7 @@ onBeforeUnmount(() => {
       @pointerup="handlePointerUp"
       @pointercancel="handlePointerCancel"
       @lostpointercapture="handleLostPointerCapture"
+      @contextmenu.prevent
       @keydown="handleKeyDown"
     >
       <circle :cx="DIAL_CENTER" :cy="DIAL_CENTER" :r="DIAL_RADIUS + 6" class="angle-dial__ring" />
@@ -278,7 +297,7 @@ onBeforeUnmount(() => {
         :data-testid="`angle-preset-${preset.degrees}`"
         @click="selectPreset(preset.degrees)"
       >
-        {{ preset.symbol }}
+        <component :is="preset.icon" :size="16" class="ui-icon" aria-hidden="true" />
       </button>
     </div>
   </div>
@@ -295,7 +314,9 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   cursor: grab;
   touch-action: none;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
   border-radius: var(--radius-full);
 }
 

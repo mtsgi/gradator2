@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { GradientValidationWarning } from '@gradator/core';
 import type { GradientSerializeError } from '@gradator/css';
+import { Check, CircleAlert, Copy, TriangleAlert } from '@lucide/vue';
 import { ref } from 'vue';
 
 export type CssOutputMode = 'declaration' | 'function';
@@ -94,12 +95,17 @@ defineExpose({
         data-testid="panel-copy-css"
         @click="emit('copy')"
       >
-        {{ copyStatus === 'copied' ? 'コピーしました' : 'CSSをコピー' }}
+        <Check v-if="copyStatus === 'copied'" :size="16" class="ui-icon" aria-hidden="true" />
+        <Copy v-else :size="16" class="ui-icon" aria-hidden="true" />
+        <span>{{ copyStatus === 'copied' ? 'コピーしました' : 'CSSをコピー' }}</span>
       </button>
     </div>
 
     <div v-if="errors.length > 0" class="css-output__errors" role="alert" data-testid="css-errors">
-      <p class="css-output__status-title">シリアライズエラー（コピーできません）</p>
+      <p class="css-output__status-title">
+        <CircleAlert :size="16" class="ui-icon" aria-hidden="true" />
+        <span>シリアライズエラー（コピーできません）</span>
+      </p>
       <ul class="css-output__issue-list">
         <li v-for="(error, index) in errors" :key="`${error.code}-${index}`">
           <code>{{ error.code }}</code>: {{ error.message }}
@@ -133,7 +139,10 @@ defineExpose({
       role="status"
       data-testid="css-warnings"
     >
-      <p class="css-output__status-title">警告 ({{ warnings.length }})</p>
+      <p class="css-output__status-title">
+        <TriangleAlert :size="16" class="ui-icon" aria-hidden="true" />
+        <span>警告 ({{ warnings.length }})</span>
+      </p>
       <ul class="css-output__issue-list">
         <li v-for="(warning, index) in warnings" :key="`${warning.code}-${index}`">
           <code>{{ warning.code }}</code>: {{ formatWarningDescription(warning) }}
@@ -261,6 +270,9 @@ defineExpose({
 }
 
 .css-output__status-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
   margin: 0 0 var(--space-2xs);
   font-weight: 600;
 }

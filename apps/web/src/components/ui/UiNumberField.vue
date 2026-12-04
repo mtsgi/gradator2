@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Minus, Plus } from '@lucide/vue';
 import {
   NumberFieldDecrement,
   NumberFieldIncrement,
@@ -110,7 +111,7 @@ function handleUpdate(value: number | undefined): void {
       @pointerdown="markInteracted"
       @click="markInteracted"
     >
-      −
+      <Minus :size="compact ? 14 : 16" class="ui-icon" aria-hidden="true" />
     </NumberFieldDecrement>
     <div class="ui-number-field__input-wrap">
       <NumberFieldInput
@@ -130,7 +131,7 @@ function handleUpdate(value: number | undefined): void {
       @pointerdown="markInteracted"
       @click="markInteracted"
     >
-      +
+      <Plus :size="compact ? 14 : 16" class="ui-icon" aria-hidden="true" />
     </NumberFieldIncrement>
   </NumberFieldRoot>
 </template>
@@ -160,6 +161,7 @@ function handleUpdate(value: number | undefined): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   min-width: 2rem;
   min-height: var(--size-control-sm);
   padding: 0 var(--space-xs);
@@ -188,13 +190,15 @@ function handleUpdate(value: number | undefined): void {
   align-items: center;
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   border-inline: 1px solid var(--color-border);
   padding-inline: var(--space-xs);
 }
 
 .ui-number-field__input {
   width: 100%;
-  min-width: 2.75rem;
+  flex: 1 1 auto;
+  min-width: 0;
   border: 0;
   background: transparent;
   color: var(--color-text);
@@ -209,6 +213,7 @@ function handleUpdate(value: number | undefined): void {
 }
 
 .ui-number-field__suffix {
+  flex-shrink: 0;
   margin-left: var(--space-2xs);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
@@ -221,7 +226,6 @@ function handleUpdate(value: number | undefined): void {
 }
 
 .ui-number-field--compact .ui-number-field__input {
-  min-width: 2.25rem;
   font-size: var(--text-xs);
 }
 
