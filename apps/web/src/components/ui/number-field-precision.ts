@@ -14,6 +14,10 @@ export function formatNumberFieldDisplay(
   return new Intl.NumberFormat(locale, formatOptions).format(modelValue);
 }
 
+function normalizeSignedZero(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
 /**
  * Determines whether raw typed input text in the number field represents a
  * genuine numeric edit distinct from the currently displayed formatted value.
@@ -31,7 +35,7 @@ export function isDistinctNumericDraftInput(
     return false;
   }
   const displayedNum = Number(formattedDisplayText);
-  return !Object.is(parsed, displayedNum);
+  return !Object.is(normalizeSignedZero(parsed), normalizeSignedZero(displayedNum));
 }
 
 /**
@@ -42,7 +46,8 @@ export function isDistinctNumericDraftInput(
  * - `nextValue` is missing or non-finite
  * - `nextValue` is identical (`Object.is`) to `currentModelValue`
  * - `hasUserInteraction` is `false` AND `nextValue` merely equals the rounded
- *   display representation of `currentModelValue` (e.g. `6.2832` for `2 * Math.PI`)
+ *   display representation of `currentModelValue` (e.g. `6.2832` for `2 * Math.PI`,
+ *   or `0`/`-0`/`1` for tiny or near-boundary `turn` values)
  */
 export function shouldCommitNumberFieldValue(params: {
   readonly nextValue: number | undefined;
@@ -58,7 +63,10 @@ export function shouldCommitNumberFieldValue(params: {
     return false;
   }
   const displayedNumber = Number(formattedDisplayText);
-  if (!hasUserInteraction && Object.is(nextValue, displayedNumber)) {
+  if (
+    !hasUserInteraction &&
+    Object.is(normalizeSignedZero(nextValue), normalizeSignedZero(displayedNumber))
+  ) {
     return false;
   }
   return true;

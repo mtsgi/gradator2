@@ -513,6 +513,110 @@ test.describe('Gradator 2 conic-gradient interactive editor', () => {
     await expect(page.getByTestId('canvas-repeating-period')).toHaveCount(0);
     await expect(page.getByTestId('canvas-conic-status')).toContainText('範囲外');
   });
+
+  test('preserves full floating-point precision on explicit unit conversion for tiny, near-360deg, out-of-range, start-angle, and mixed-unit hard stops', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/');
+    await page.getByTestId('kind-btn-conic').click();
+    await page.getByRole('switch', { name: 'Repeating を有効にする' }).click();
+
+    const cssOutput = page.getByTestId('gradient-css');
+    const stop1Input = page.getByRole('spinbutton', { name: 'ストップ 1 の位置' });
+    const stop2Input = page.getByRole('spinbutton', { name: 'ストップ 2 の位置' });
+
+    // 1. 0.001% and 99.999% converted to `turn` MUST NOT round to 0turn / 1turn and MUST keep repeating split arc active
+    await stop1Input.fill('0.001');
+    await stop1Input.press('Enter');
+    await stop2Input.fill('99.999');
+    await stop2Input.press('Enter');
+
+    await page.getByTestId('stop-unit-select-stop-1').click();
+    await page.getByRole('option', { name: 'turn', exact: true }).click();
+    await page.getByTestId('stop-unit-select-stop-2').click();
+    await page.getByRole('option', { name: 'turn', exact: true }).click();
+
+    await expect(cssOutput).toContainText('0.00001turn');
+    await expect(cssOutput).toContainText(/0\.999989999999999\dturn|0\.99999turn/);
+    await expect(page.getByTestId('stop-out-of-range-badge-stop-1')).toHaveCount(0);
+    await expect(page.getByTestId('stop-out-of-range-badge-stop-2')).toHaveCount(0);
+    await expect(page.getByTestId('canvas-conic-repeating-arc')).toHaveAttribute(
+      'data-repeating-state',
+      'active',
+    );
+    await expect(page.getByTestId('canvas-conic-repeating-arc')).toHaveAttribute(
+      'data-arc-segments',
+      '2',
+    );
+
+    // Untouched focus -> Enter -> blur on rounded "0" / "1" display MUST NOT overwrite model values
+    await expect(stop1Input).toHaveValue('0');
+    await stop1Input.focus();
+    await stop1Input.press('Enter');
+    await stop1Input.blur();
+    await expect(cssOutput).toContainText('0.00001turn');
+
+    await expect(stop2Input).toHaveValue('1');
+    await stop2Input.focus();
+    await stop2Input.press('Enter');
+    await stop2Input.blur();
+    await expect(cssOutput).toContainText(/0\.999989999999999\dturn|0\.99999turn/);
+
+    // 2. Out-of-range -0.001% and 100.001% converted to `turn` MUST stay out-of-range (NEVER collapse into [0, 1])
+    await page.getByTestId('stop-unit-select-stop-1').click();
+    await page.getByRole('option', { name: '%', exact: true }).click();
+    await stop1Input.fill('-0.001');
+    await stop1Input.press('Enter');
+    await page.getByTestId('stop-unit-select-stop-2').click();
+    await page.getByRole('option', { name: '%', exact: true }).click();
+    await stop2Input.fill('100.001');
+    await stop2Input.press('Enter');
+
+    await expect(page.getByTestId('stop-out-of-range-badge-stop-1')).toBeVisible();
+    await expect(page.getByTestId('stop-out-of-range-badge-stop-2')).toBeVisible();
+
+    await page.getByTestId('stop-unit-select-stop-1').click();
+    await page.getByRole('option', { name: 'turn', exact: true }).click();
+    await page.getByTestId('stop-unit-select-stop-2').click();
+    await page.getByRole('option', { name: 'turn', exact: true }).click();
+
+    await expect(cssOutput).toContainText('-0.00001turn');
+    await expect(cssOutput).toContainText('1.00001turn');
+    await expect(page.getByTestId('stop-out-of-range-badge-stop-1')).toBeVisible();
+    await expect(page.getByTestId('stop-out-of-range-badge-stop-2')).toBeVisible();
+
+    // Untouched focus/blur on "-0" / "1" MUST NOT pull out-of-range stops back into range
+    await stop1Input.focus();
+    await stop1Input.press('Enter');
+    await stop1Input.blur();
+    await expect(cssOutput).toContainText('-0.00001turn');
+    await expect(page.getByTestId('stop-out-of-range-badge-stop-1')).toBeVisible();
+
+    // 3. Start angle 359.999deg -> turn MUST preserve precision without collapsing to 0turn
+    const startAngleInput = page.getByRole('spinbutton', { name: '開始角度' });
+    await startAngleInput.fill('359.999');
+    await startAngleInput.press('Enter');
+    await page.getByTestId('conic-angle-unit-turn').click();
+    await expect(cssOutput).toContainText(/from 0\.999997222222222\dturn/);
+
+    // 4. Mixed-unit hard stop (`10deg` duplicated and converted to `turn`): remains reorderable!
+    await page.getByTestId('stop-unit-select-stop-1').click();
+    await page.getByRole('option', { name: 'deg', exact: true }).click();
+    await stop1Input.fill('10');
+    await stop1Input.press('Enter');
+    await page.getByTestId('stop-duplicate-stop-1').click();
+    await page.getByTestId('stop-unit-select-stop-3').click();
+    await page.getByRole('option', { name: 'turn', exact: true }).click();
+
+    await expect(cssOutput).toContainText(/10deg, rgb\(56 189 248\) 0\.02777777777777777\dturn/);
+    await expect(page.getByTestId('stop-move-next-stop-1')).toBeEnabled();
+    await page.getByTestId('stop-move-next-stop-1').click();
+    await expect(page.locator('[data-testid^="stop-item-"]').first()).toHaveAttribute(
+      'data-testid',
+      'stop-item-stop-3',
+    );
+  });
 });
 
 test.describe('Mobile Conic real CDP touch drag, seam clamping, cancel, multi-touch, 44px hit targets, and scrolling', () => {

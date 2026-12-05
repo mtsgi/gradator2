@@ -202,28 +202,8 @@ export function wrapAngleInUnit(value: number, unit: AngleUnit): number {
  * Returns `null` for non-finite inputs or intermediate overflow.
  */
 export function conicPositionToPercent(position: AnglePercentage): number | null {
-  if (!Number.isFinite(position.value)) {
-    return null;
-  }
-  let pct: number;
-  switch (position.unit) {
-    case '%':
-      pct = position.value;
-      break;
-    case 'deg':
-      pct = (position.value / 360) * 100;
-      break;
-    case 'grad':
-      pct = position.value / 4;
-      break;
-    case 'turn':
-      pct = position.value * 100;
-      break;
-    case 'rad':
-      pct = (position.value / TWO_PI) * 100;
-      break;
-  }
-  return Number.isFinite(pct) ? normalizeZero(pct) : null;
+  const converted = convertConicPositionUnit(position, '%');
+  return converted === null ? null : normalizeZero(converted.value);
 }
 
 /**
@@ -231,28 +211,8 @@ export function conicPositionToPercent(position: AnglePercentage): number | null
  * Returns `null` for non-finite inputs or intermediate overflow.
  */
 export function conicPositionToDegrees(position: AnglePercentage): number | null {
-  if (!Number.isFinite(position.value)) {
-    return null;
-  }
-  let deg: number;
-  switch (position.unit) {
-    case 'deg':
-      deg = position.value;
-      break;
-    case '%':
-      deg = (position.value * 360) / 100;
-      break;
-    case 'grad':
-      deg = position.value * 0.9;
-      break;
-    case 'turn':
-      deg = position.value * 360;
-      break;
-    case 'rad':
-      deg = (position.value * 180) / Math.PI;
-      break;
-  }
-  return Number.isFinite(deg) ? normalizeZero(deg) : null;
+  const converted = convertConicPositionUnit(position, 'deg');
+  return converted === null ? null : normalizeZero(converted.value);
 }
 
 /**
@@ -297,7 +257,7 @@ export function getConicSeamSide(position: AnglePercentage): 'start' | 'end' | n
   if (position.value === period) {
     return 'end';
   }
-  if (position.unit === 'rad' && Math.abs(position.value - TWO_PI) <= 1e-12) {
+  if (position.unit === 'rad' && position.value <= TWO_PI && TWO_PI - position.value <= 1e-14) {
     return 'end';
   }
   return null;
@@ -455,17 +415,30 @@ export function degreesToConicPosition(
   return createConicPosition(finalValue, unit);
 }
 
+function greatestCommonDivisor(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1;
+}
+
 /**
- * Explicitly converts a conic stop position to `nextUnit` while preserving the
- * same relative angular position (including out-of-range stops like `-90deg -> -25%`
- * or `450deg -> 1.25turn`).
+ * Explicitly converts a conic stop position to `nextUnit` while preserving full
+ * IEEE-754 floating-point precision (no display rounding or drag snapping).
  *
- * Special precision guarantees:
- * - Exact `1turn` (`100%` / `360deg` / `400grad` / `1turn`) converted to `rad`
- *   yields exact `2 * Math.PI` (staying strictly in-range without display-rounding drift).
- * - Exact `0.5turn` converted to `rad` yields exact `Math.PI`.
- * - Any in-range position converted to another unit is guaranteed never to cross
- *   outside `[0, nextPeriod]` due to decimal rounding.
+ * Precision and range-invariant guarantees:
+ * - Tiny values (e.g. `0.001% -> 0.00001turn`), near-full-turn values
+ *   (`99.999% -> 0.99999turn`, `359.999deg -> 0.9999972222...turn`), and
+ *   out-of-range values (`100.001% -> 1.00001turn`, `-0.001% -> -0.00001turn`)
+ *   preserve their exact sign, position, and in-range/out-of-range classification.
+ * - Rational-to-rational unit conversions use reduced exact integer ratios
+ *   with overflow-safe fallback order.
+ * - Exact full-turn (`±1turn`) and half-turn (`±0.5turn`) landmarks remain exact
+ *   across all units including `rad` (`±2π`, `±π`).
  */
 export function convertConicPositionUnit(
   position: AnglePercentage,
@@ -499,27 +472,42 @@ export function convertConicPositionUnit(
     return createConicPosition(-dstPeriod / 2, nextUnit);
   }
 
-  const turns = position.value / srcPeriod;
-  const raw = turns * dstPeriod;
+  let raw: number;
+  if (position.unit !== 'rad' && nextUnit !== 'rad') {
+    const srcScale = RATIONAL_CONIC_SCALE[position.unit];
+    const dstScale = RATIONAL_CONIC_SCALE[nextUnit];
+    const divisor = greatestCommonDivisor(srcScale, dstScale);
+    const num = srcScale / divisor;
+    const den = dstScale / divisor;
+    if (den === 1) {
+      raw = position.value * num;
+    } else if (num === 1) {
+      raw = position.value / den;
+    } else {
+      const product = position.value * num;
+      raw = Number.isFinite(product) ? product / den : (position.value / den) * num;
+    }
+  } else if (nextUnit === 'rad') {
+    const product = position.value * TWO_PI;
+    raw = Number.isFinite(product) ? product / srcPeriod : (position.value / srcPeriod) * TWO_PI;
+  } else {
+    const product = position.value * dstPeriod;
+    raw = Number.isFinite(product) ? product / TWO_PI : (position.value / TWO_PI) * dstPeriod;
+  }
+
   if (!Number.isFinite(raw)) {
     return null;
   }
 
-  if (nextUnit === 'rad') {
-    const rounded = roundToDecimals(raw, 4);
-    const bounded = wasInRange ? Math.min(dstPeriod, Math.max(0, rounded)) : rounded;
-    return createConicPosition(bounded, 'rad');
-  }
-
-  const rounded = roundToDecimals(raw, 4);
-  const bounded = wasInRange ? Math.min(dstPeriod, Math.max(0, rounded)) : rounded;
-  return createConicPosition(bounded, nextUnit);
+  const bounded = wasInRange ? Math.min(dstPeriod, Math.max(0, raw)) : raw;
+  return createConicPosition(normalizeZero(bounded), nextUnit);
 }
 
 /**
- * Explicitly converts a conic `from <angle>` to `nextUnit`, wrapping normalized
- * angles cleanly into `[0, nextPeriod)` so rounding near 360deg does not trigger
- * an `UNNORMALIZED_ANGLE` warning.
+ * Explicitly converts a conic `from <angle>` to `nextUnit` with full floating-point
+ * precision (no decimal rounding). Only angles that were already normalized in
+ * `[0, srcPeriod)` are guarded against floating-point edge wrap into `[0, nextPeriod)`;
+ * unnormalized angles (negative or `>= 1turn`) preserve their converted values verbatim.
  */
 export function convertConicAngleUnit(current: Angle, nextUnit: AngleUnit): Angle | null {
   if (!Number.isFinite(current.value)) {
@@ -542,8 +530,9 @@ export function convertConicAngleUnit(current: Angle, nextUnit: AngleUnit): Angl
 
 /**
  * Compares two conic `<angle-percentage>` positions consistently across all 5 units.
- * Rational units (`%`, `deg`, `grad`, `turn`) use exact integer scaling so equivalent
- * values such as `90deg`, `25%`, `100grad`, and `0.25turn` compare strictly equal (`0`).
+ * Rational units (`%`, `deg`, `grad`, `turn`) use exact integer scaling with pure
+ * relative tolerance so equivalent mixed-unit hard stops compare strictly equal (`0`)
+ * while tiny nonzero values (e.g. `0.001%` vs `0turn`) remain strictly distinct.
  */
 export function compareConicPositions(a: AnglePercentage, b: AnglePercentage): -1 | 0 | 1 | null {
   if (!Number.isFinite(a.value) || !Number.isFinite(b.value)) {
@@ -564,7 +553,7 @@ export function compareConicPositions(a: AnglePercentage, b: AnglePercentage): -
     const scaledB = b.value * RATIONAL_CONIC_SCALE[b.unit];
     if (Number.isFinite(scaledA) && Number.isFinite(scaledB)) {
       const diff = scaledA - scaledB;
-      const scaleTol = Math.max(1, Math.abs(scaledA), Math.abs(scaledB)) * 1e-12;
+      const scaleTol = Math.max(Math.abs(scaledA), Math.abs(scaledB)) * 1e-12;
       if (Math.abs(diff) <= scaleTol) {
         return 0;
       }
@@ -578,7 +567,7 @@ export function compareConicPositions(a: AnglePercentage, b: AnglePercentage): -
     return null;
   }
   const diff = pctA - pctB;
-  const tol = Math.max(1, Math.abs(pctA), Math.abs(pctB)) * 1e-10;
+  const tol = Math.max(Math.abs(pctA), Math.abs(pctB)) * 1e-10;
   if (Math.abs(diff) <= tol) {
     return 0;
   }

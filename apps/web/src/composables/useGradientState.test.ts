@@ -1183,4 +1183,97 @@ describe('useGradientState', () => {
     expect(specialState.resetConicPosition().ok).toBe(true);
     expect(specialState.serializedCss.value).toContain('at 50% 50%');
   });
+
+  it('preserves exact floating-point positions, range classification, repeating arc status, and mixed-unit hard-stop reordering across explicit Conic unit conversions', () => {
+    const state = useGradientState();
+    expect(state.setKind('conic').ok).toBe(true);
+    state.setRepeating(true);
+
+    // 1. Tiny positive (0.001%) & near-100% (99.999%) converted to `turn` stay strictly inside (0, 1) and keep repeating active!
+    state.setStopPositionValueAndOrder('stop-1', percentage(0.001), { commit: true });
+    state.setStopPositionValueAndOrder('stop-2', percentage(99.999), { commit: true });
+    expect(state.setStopUnit('stop-1', 'turn').ok).toBe(true);
+    expect(state.setStopUnit('stop-2', 'turn').ok).toBe(true);
+
+    const s1After = state.colorStops.value.find((s) => s.id === 'stop-1')!;
+    const s2After = state.colorStops.value.find((s) => s.id === 'stop-2')!;
+    expect(s1After.position).toEqual(angle(0.00001, 'turn'));
+    expect((s2After.position as ReturnType<typeof angle>).value).toBeCloseTo(0.99999, 15);
+    expect((s2After.position as ReturnType<typeof angle>).value).toBeLessThan(1);
+    expect(state.hasOutOfRangeConicStop.value).toBe(false);
+    expect(state.conicRepeatingPeriod.value?.status).toBe('active');
+    expect(state.validation.value.valid).toBe(true);
+
+    // 2. Out-of-range (-0.001% and 100.001%) converted to `turn` MUST remain out-of-range!
+    state.setStopPositionValueAndOrder('stop-1', percentage(-0.001), { commit: true });
+    state.setStopPositionValueAndOrder('stop-2', percentage(100.001), { commit: true });
+    expect(state.hasOutOfRangeConicStop.value).toBe(true);
+    expect(state.setStopUnit('stop-1', 'turn').ok).toBe(true);
+    expect(state.setStopUnit('stop-2', 'turn').ok).toBe(true);
+    const out1 = state.colorStops.value.find((s) => s.id === 'stop-1')!;
+    const out2 = state.colorStops.value.find((s) => s.id === 'stop-2')!;
+    expect(out1.position).toEqual(angle(-0.00001, 'turn'));
+    expect((out2.position as ReturnType<typeof angle>).value).toBeGreaterThan(1);
+    expect(state.hasOutOfRangeConicStop.value).toBe(true);
+    expect(state.conicRepeatingPeriod.value?.status).toBe('out-of-range');
+
+    // 3. Start angle: 0.001deg / 359.999deg / 360.001deg / -0.001deg converted to `turn` without collapsing
+    state.setConicAngle(angle(0.001, 'deg'), { commit: true });
+    expect(state.setConicAngleUnit('turn').ok).toBe(true);
+    if (state.gradient.value.kind !== 'conic') {
+      throw new Error('Expected conic gradient');
+    }
+    expect(state.gradient.value.angle!.value).toBeCloseTo(0.001 / 360, 15);
+    expect(state.gradient.value.angle!.value).toBeGreaterThan(0);
+
+    state.setConicAngle(angle(359.999, 'deg'), { commit: true });
+    expect(state.setConicAngleUnit('turn').ok).toBe(true);
+    expect(state.gradient.value.angle!.value).toBeCloseTo(359.999 / 360, 15);
+    expect(state.gradient.value.angle!.value).toBeLessThan(1);
+
+    // Pre-existing unnormalized start angles (360.001deg and -0.001deg) also convert without rounding or silent wrapping
+    const overAngleState = useGradientState({
+      initialGradient: createConicGradient({
+        id: 'conic-over-angle',
+        angle: angle(360.001, 'deg'),
+        stops: [
+          createColorStop({ id: 'a1', color: srgb(255, 0, 0, 1), position: percentage(0) }),
+          createColorStop({ id: 'a2', color: srgb(0, 0, 255, 1), position: percentage(100) }),
+        ],
+      }),
+    });
+    expect(overAngleState.setConicAngleUnit('turn').ok).toBe(true);
+    if (overAngleState.gradient.value.kind !== 'conic') {
+      throw new Error('Expected conic gradient');
+    }
+    expect(overAngleState.gradient.value.angle!.value).toBeCloseTo(360.001 / 360, 15);
+    expect(overAngleState.gradient.value.angle!.value).toBeGreaterThan(1);
+
+    const negAngleState = useGradientState({
+      initialGradient: createConicGradient({
+        id: 'conic-neg-angle',
+        angle: angle(-0.001, 'deg'),
+        stops: [
+          createColorStop({ id: 'b1', color: srgb(255, 0, 0, 1), position: percentage(0) }),
+          createColorStop({ id: 'b2', color: srgb(0, 0, 255, 1), position: percentage(100) }),
+        ],
+      }),
+    });
+    expect(negAngleState.setConicAngleUnit('turn').ok).toBe(true);
+    if (negAngleState.gradient.value.kind !== 'conic') {
+      throw new Error('Expected conic gradient');
+    }
+    expect(negAngleState.gradient.value.angle!.value).toBeCloseTo(-0.001 / 360, 15);
+    expect(negAngleState.gradient.value.angle!.value).toBeLessThan(0);
+
+    // 4. Mixed-unit hard stop (`10deg` duplicated and converted to `turn`): stays reorderable!
+    state.setStopPositionValueAndOrder('stop-1', angle(10, 'deg'), { commit: true });
+    state.setStopPositionValueAndOrder('stop-2', percentage(100), { commit: true });
+    expect(state.duplicateColorStop('stop-1').ok).toBe(true);
+    const dupId = state.colorStops.value[1].id;
+    expect(state.setStopUnit(dupId, 'turn').ok).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-1', dupId, 'stop-2']);
+    expect(state.reorderStop('stop-1', 'next').ok).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual([dupId, 'stop-1', 'stop-2']);
+  });
 });

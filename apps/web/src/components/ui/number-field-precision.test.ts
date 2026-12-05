@@ -75,4 +75,34 @@ describe('number-field-precision', () => {
       }),
     ).toBe(false);
   });
+
+  it('prevents untouched rounded display text ("0", "-0", "1") from overwriting tiny, near-full, or out-of-range turn values', () => {
+    const cases: readonly {
+      readonly modelValue: number;
+      readonly expectedDisplay: string;
+      readonly emittedOnBlur: readonly number[];
+    }[] = [
+      { modelValue: 0.00001, expectedDisplay: '0', emittedOnBlur: [0] },
+      { modelValue: -0.00001, expectedDisplay: '-0', emittedOnBlur: [0, -0] },
+      { modelValue: 0.99999, expectedDisplay: '1', emittedOnBlur: [1] },
+      { modelValue: 1.00001, expectedDisplay: '1', emittedOnBlur: [1] },
+      { modelValue: 359.999 / 360, expectedDisplay: '1', emittedOnBlur: [1] },
+    ];
+
+    for (const entry of cases) {
+      const formatted = formatNumberFieldDisplay(entry.modelValue, conicRadFormat);
+      expect(formatted).toBe(entry.expectedDisplay);
+      expect(isDistinctNumericDraftInput(formatted, formatted)).toBe(false);
+      for (const candidate of entry.emittedOnBlur) {
+        expect(
+          shouldCommitNumberFieldValue({
+            nextValue: candidate,
+            currentModelValue: entry.modelValue,
+            formattedDisplayText: formatted,
+            hasUserInteraction: false,
+          }),
+        ).toBe(false);
+      }
+    }
+  });
 });

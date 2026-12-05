@@ -152,6 +152,146 @@ describe('conic-geometry', () => {
       expect(snapConicUnitValue(14, 'deg', { clamp: true, shiftKey: true })).toBe(15);
       expect(snapConicUnitValue(0.24, 'turn', { clamp: true, shiftKey: true })).toBe(0.25);
     });
+
+    it('preserves full floating-point precision during explicit stop unit conversion for tiny, near-360deg, and out-of-range values', () => {
+      // Tiny positive value: 0.001% -> 0.00001turn (must NOT round to 0turn!)
+      const tinyTurn = convertConicPositionUnit(percentage(0.001), 'turn');
+      expect(tinyTurn).toEqual(angle(0.00001, 'turn'));
+      expect(tinyTurn!.value).toBeGreaterThan(0);
+      expect(isConicPositionInRange(tinyTurn!)).toBe(true);
+      expect(getConicSeamSide(tinyTurn!)).toBeNull();
+      expect(compareConicPositions(tinyTurn!, angle(0, 'turn'))).toBe(1);
+      expect(compareConicPositions(tinyTurn!, percentage(0.001))).toBe(0);
+
+      const tinyRad = convertConicPositionUnit(percentage(0.001), 'rad');
+      expect(tinyRad!.value).toBeCloseTo((0.001 / 100) * TWO_PI, 15);
+      expect(tinyRad!.value).toBeGreaterThan(0);
+      expect(isConicPositionInRange(tinyRad!)).toBe(true);
+
+      // Near-100% / near-360deg value: 99.999% -> 0.99999turn (must NOT round to 1turn!)
+      const nearFullTurn = convertConicPositionUnit(percentage(99.999), 'turn');
+      expect(nearFullTurn!.unit).toBe('turn');
+      expect(nearFullTurn!.value).toBeCloseTo(0.99999, 15);
+      expect(nearFullTurn!.value).toBeLessThan(1);
+      expect(isConicPositionInRange(nearFullTurn!)).toBe(true);
+      expect(getConicSeamSide(nearFullTurn!)).toBeNull();
+      expect(compareConicPositions(nearFullTurn!, angle(1, 'turn'))).toBe(-1);
+      expect(compareConicPositions(nearFullTurn!, percentage(99.999))).toBe(0);
+
+      const nearFullRad = convertConicPositionUnit(percentage(99.999), 'rad');
+      expect(nearFullRad!.value).toBeLessThan(TWO_PI);
+      expect(isConicPositionInRange(nearFullRad!)).toBe(true);
+      expect(getConicSeamSide(nearFullRad!)).toBeNull();
+
+      // Repeating period MUST remain active (split 2-segment arc) after converting 99.999% -> turn or rad!
+      const periodAfterTurn = computeConicRepeatingPeriodInfo(
+        makeConicStops([percentage(0), nearFullTurn!]),
+      );
+      expect(periodAfterTurn.status).toBe('active');
+      const arcAfterTurn = buildConicRepeatingArc({ x: 200, y: 200 }, 100, 0, periodAfterTurn);
+      expect(arcAfterTurn?.kind).toBe('arc');
+      expect(arcAfterTurn?.segmentCount).toBe(2);
+
+      // Slightly above 100% out-of-range: 100.001% -> 1.00001turn (must stay out-of-range, NOT round to 1turn!)
+      const overFullTurn = convertConicPositionUnit(percentage(100.001), 'turn');
+      expect(overFullTurn!.value).toBeCloseTo(1.00001, 15);
+      expect(overFullTurn!.value).toBeGreaterThan(1);
+      expect(isConicPositionInRange(overFullTurn!)).toBe(false);
+      expect(compareConicPositions(overFullTurn!, angle(1, 'turn'))).toBe(1);
+
+      const overFullRad = convertConicPositionUnit(percentage(100.001), 'rad');
+      expect(overFullRad!.value).toBeGreaterThan(TWO_PI);
+      expect(isConicPositionInRange(overFullRad!)).toBe(false);
+
+      // Slightly below 0% out-of-range: -0.001% -> -0.00001turn (must stay out-of-range, NOT round to 0turn!)
+      const belowZeroTurn = convertConicPositionUnit(percentage(-0.001), 'turn');
+      expect(belowZeroTurn).toEqual(angle(-0.00001, 'turn'));
+      expect(belowZeroTurn!.value).toBeLessThan(0);
+      expect(isConicPositionInRange(belowZeroTurn!)).toBe(false);
+      expect(compareConicPositions(belowZeroTurn!, angle(0, 'turn'))).toBe(-1);
+
+      const belowZeroRad = convertConicPositionUnit(percentage(-0.001), 'rad');
+      expect(belowZeroRad!.value).toBeLessThan(0);
+      expect(isConicPositionInRange(belowZeroRad!)).toBe(false);
+
+      // Exact reduced rational conversions & overflow fallback
+      expect(convertConicPositionUnit(angle(108, 'deg'), '%')).toEqual(percentage(30));
+      expect(convertConicPositionUnit(percentage(70), 'deg')).toEqual(angle(252, 'deg'));
+      expect(convertConicPositionUnit(angle(1e308, 'deg'), '%')?.value).toBeCloseTo(
+        (1e308 / 18) * 5,
+        -295,
+      );
+    });
+
+    it('preserves full precision during explicit start-angle unit conversion for tiny, near-360deg, and out-of-range angles', () => {
+      // Tiny positive start angle: 0.001deg -> turn / rad / grad (never collapses to 0)
+      const tinyDegToTurn = convertConicAngleUnit(angle(0.001, 'deg'), 'turn');
+      expect(tinyDegToTurn!.value).toBeCloseTo(0.001 / 360, 15);
+      expect(tinyDegToTurn!.value).toBeGreaterThan(0);
+
+      const tinyDegToRad = convertConicAngleUnit(angle(0.001, 'deg'), 'rad');
+      expect(tinyDegToRad!.value).toBeCloseTo((0.001 / 360) * TWO_PI, 15);
+      expect(tinyDegToRad!.value).toBeGreaterThan(0);
+
+      // Near-360deg start angle: 359.999deg -> turn / rad / grad (must stay < 1 full turn, NEVER wrap to 0!)
+      const near360ToTurn = convertConicAngleUnit(angle(359.999, 'deg'), 'turn');
+      expect(near360ToTurn!.value).toBeCloseTo(359.999 / 360, 15);
+      expect(near360ToTurn!.value).toBeGreaterThan(0.99999);
+      expect(near360ToTurn!.value).toBeLessThan(1);
+
+      const near360ToRad = convertConicAngleUnit(angle(359.999, 'deg'), 'rad');
+      expect(near360ToRad!.value).toBeCloseTo((359.999 / 360) * TWO_PI, 14);
+      expect(near360ToRad!.value).toBeLessThan(TWO_PI);
+
+      const near360ToGrad = convertConicAngleUnit(angle(359.999, 'deg'), 'grad');
+      expect(near360ToGrad!.value).toBeCloseTo((359.999 * 10) / 9, 12);
+      expect(near360ToGrad!.value).toBeLessThan(400);
+
+      // Unnormalized / out-of-range start angles preserve their exact converted values
+      const over360ToTurn = convertConicAngleUnit(angle(360.001, 'deg'), 'turn');
+      expect(over360ToTurn!.value).toBeCloseTo(360.001 / 360, 15);
+      expect(over360ToTurn!.value).toBeGreaterThan(1);
+
+      const negTinyToTurn = convertConicAngleUnit(angle(-0.001, 'deg'), 'turn');
+      expect(negTinyToTurn!.value).toBeCloseTo(-0.001 / 360, 15);
+      expect(negTinyToTurn!.value).toBeLessThan(0);
+
+      const exact360ToTurn = convertConicAngleUnit(angle(360, 'deg'), 'turn');
+      expect(exact360ToTurn).toEqual(angle(1, 'turn'));
+    });
+
+    it('preserves mixed-unit hard-stop equality across non-terminating decimal and radian conversions', () => {
+      // 10deg = 1/36 turn (0.027777777777777776turn): without 4-decimal rounding, stays strictly equal to 10deg
+      const deg10 = angle(10, 'deg');
+      const deg10AsTurn = convertConicPositionUnit(deg10, 'turn')!;
+      const deg10AsPercent = convertConicPositionUnit(deg10, '%')!;
+      const deg10AsGrad = convertConicPositionUnit(deg10, 'grad')!;
+      const deg10AsRad = convertConicPositionUnit(deg10, 'rad')!;
+
+      expect(compareConicPositions(deg10, deg10AsTurn)).toBe(0);
+      expect(compareConicPositions(deg10, deg10AsPercent)).toBe(0);
+      expect(compareConicPositions(deg10, deg10AsGrad)).toBe(0);
+      expect(compareConicPositions(deg10, deg10AsRad)).toBe(0);
+      expect(compareConicPositions(deg10AsTurn, deg10AsRad)).toBe(0);
+
+      // 1rad converted to deg / turn / % / grad stays strictly equal to 1rad
+      const rad1 = angle(1, 'rad');
+      for (const targetUnit of ['%', 'deg', 'grad', 'turn'] as const) {
+        const converted = convertConicPositionUnit(rad1, targetUnit)!;
+        expect(compareConicPositions(rad1, converted)).toBe(0);
+      }
+
+      // Tiny & near-full mixed-unit hard stops stay equal to each other while remaining distinct from 0 / 1turn
+      const tinyPct = percentage(0.001);
+      const tinyTurn = convertConicPositionUnit(tinyPct, 'turn')!;
+      expect(compareConicPositions(tinyPct, tinyTurn)).toBe(0);
+      expect(compareConicPositions(tinyTurn, percentage(0))).toBe(1);
+
+      const nearFullPct = percentage(99.999);
+      const nearFullTurn = convertConicPositionUnit(nearFullPct, 'turn')!;
+      expect(compareConicPositions(nearFullPct, nearFullTurn)).toBe(0);
+      expect(compareConicPositions(nearFullTurn, percentage(100))).toBe(-1);
+    });
   });
 
   describe('inspectKindSwitchCompatibility', () => {
