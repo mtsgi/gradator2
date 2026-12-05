@@ -1,22 +1,46 @@
 <script setup lang="ts">
-import type { GradientKind } from '@gradator/core';
+import type {
+  GradientKind,
+  RadialExtent,
+  RadialGradient,
+  RadialShape,
+  RadialSize,
+} from '@gradator/core';
+import type {
+  RadialFallbackOptions,
+  RadialFallbackPrompt,
+} from '../../composables/useGradientState.ts';
 import UiNumberField from '../ui/UiNumberField.vue';
 import UiSwitch from '../ui/UiSwitch.vue';
 import AngleDial from './AngleDial.vue';
+import RadialInspectorControls from './RadialInspectorControls.vue';
 
 interface GradientInspectorProps {
   kind: GradientKind;
   angleDegrees: number;
+  radialGradient: RadialGradient | null;
+  radialFallbackPrompt?: RadialFallbackPrompt | null;
+  previewWidth: number;
+  previewHeight: number;
   repeating: boolean;
 }
 
-defineProps<GradientInspectorProps>();
+withDefaults(defineProps<GradientInspectorProps>(), {
+  radialFallbackPrompt: null,
+});
 
 const emit = defineEmits<{
   'update:angleLive': [degrees: number, gestureId: number];
   'commit:angleLive': [degrees: number, gestureId: number];
   'cancel:angleLive': [gestureId: number];
   'update:angleDiscrete': [degrees: number];
+  'update:radialShape': [shape: RadialShape, options?: RadialFallbackOptions];
+  'update:radialExtent': [extent: RadialExtent];
+  'select:radialCustomSize': [options?: RadialFallbackOptions];
+  'dismiss:radialFallbackPrompt': [];
+  'update:radialSize': [size: RadialSize];
+  'update:radialPositionAxisPercent': [axis: 'x' | 'y', percent: number];
+  'reset:radialPosition': [];
   'update:repeating': [repeating: boolean];
 }>();
 </script>
@@ -25,8 +49,8 @@ const emit = defineEmits<{
   <section class="inspector-section" aria-label="Gradient 設定">
     <h2 class="inspector-section__title">Gradient</h2>
 
-    <div v-if="kind === 'linear'" class="gradient-inspector__body">
-      <div class="gradient-inspector__field">
+    <div class="gradient-inspector__body">
+      <div v-if="kind === 'linear'" class="gradient-inspector__field">
         <div class="gradient-inspector__label-row">
           <label for="inspector-angle-input" class="gradient-inspector__label">角度</label>
           <span class="gradient-inspector__hint">Shift で 15° スナップ</span>
@@ -50,6 +74,23 @@ const emit = defineEmits<{
           />
         </div>
       </div>
+
+      <RadialInspectorControls
+        v-else-if="kind === 'radial' && radialGradient"
+        :gradient="radialGradient"
+        :fallback-prompt="radialFallbackPrompt"
+        :preview-width="previewWidth"
+        :preview-height="previewHeight"
+        @update:shape="(shape, opts) => emit('update:radialShape', shape, opts)"
+        @update:extent="emit('update:radialExtent', $event)"
+        @select:custom-size="(opts) => emit('select:radialCustomSize', opts)"
+        @dismiss:fallback-prompt="emit('dismiss:radialFallbackPrompt')"
+        @update:size="emit('update:radialSize', $event)"
+        @update:position-axis-percent="
+          (axis, pct) => emit('update:radialPositionAxisPercent', axis, pct)
+        "
+        @reset:position="emit('reset:radialPosition')"
+      />
 
       <div class="gradient-inspector__repeating">
         <UiSwitch

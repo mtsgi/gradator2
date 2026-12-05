@@ -4,11 +4,17 @@ import {
   createColorStop,
   createLinearGradient,
   duplicateStop,
+  gradientPosition,
   hsl,
+  isCircleRadialRadiusSize,
   isColorStop,
+  isEllipseRadialRadiiSize,
+  isRadialExtentSize,
   linearAngleDirection,
   moveStop,
   percentage,
+  positionValue,
+  radialExtentSize,
   removeStop,
   setRepeating as setCoreRepeating,
   setGradientKind,
@@ -16,13 +22,14 @@ import {
   updateStop,
   validateGradient,
   type Angle,
+  type CircleRadialSize,
   type Color,
   type ColorStop,
+  type EllipseRadialSize,
   type Gradient,
   type GradientKind,
   type GradientOperationError,
   type GradientOperationFailure,
-  type GradientOperationResult,
   type GradientOperationSuccess,
   type GradientPosition,
   type GradientStop,
@@ -30,13 +37,23 @@ import {
   type Length,
   type LengthPercentage,
   type LinearDirection,
+  type RadialExtent,
+  type RadialShape,
   type RadialSize,
+  type SetRadialGradientKindOptions,
   type StopPosition,
   type VerticalPosition,
 } from '@gradator/core';
 import { formatGradientFunctionName, serializeDeclaration, serializeGradient } from '@gradator/css';
 import { computed, getCurrentScope, onScopeDispose, readonly, ref, shallowRef } from 'vue';
 import { isSameColorValue, normalizeHue, normalizeZero } from '../lib/color-adapter.ts';
+import {
+  convertCustomRadialSizeForShape,
+  isFiniteGradientPosition,
+  isFiniteRadialSize,
+  resolveExtentToCustomConversion,
+  type RadialGeometryFailureReason,
+} from '../lib/radial-geometry.ts';
 import {
   canReorderStopWithNeighbor,
   computeRepeatingPeriodInfo,
@@ -85,12 +102,52 @@ export interface LiveEditOptions {
   readonly gestureId?: number;
 }
 
+export type RadialConversionKind =
+  | 'exact'
+  | 'preserved-unit'
+  | 'fallback-extent'
+  | 'fallback-replace';
+
+export interface RadialFallbackOptions {
+  /**
+   * Must be explicitly set to `true` after user confirmation to replace
+   * unresolvable Custom units with `farthest-corner` or substitute default
+   * Custom radii when effective Extent radii cannot be resolved.
+   */
+  readonly allowFallbackReplace?: boolean;
+}
+
+export type RadialFallbackPrompt =
+  | {
+      readonly kind: 'shape-to-circle';
+      readonly conversionKind: 'fallback-extent';
+      readonly targetShape: RadialShape;
+      readonly replacementSize: RadialSize;
+    }
+  | {
+      readonly kind: 'extent-to-custom';
+      readonly conversionKind: 'fallback-replace';
+      readonly reason: RadialGeometryFailureReason;
+      readonly unsupportedUnits: readonly string[];
+      readonly replacementSize: RadialSize;
+    };
+
 export interface GradientStateOperationSuccess extends GradientOperationSuccess<Gradient> {
   readonly transactionId?: number;
   readonly stopId?: string;
+  readonly conversionKind?: RadialConversionKind;
 }
 
-export type GradientStateOperationResult = GradientStateOperationSuccess | GradientOperationFailure;
+export interface GradientStateOperationFailure extends GradientOperationFailure {
+  readonly conversionKind?: 'fallback-extent' | 'fallback-replace';
+  readonly fallbackReason?: RadialGeometryFailureReason;
+  readonly fallbackUnsupportedUnits?: readonly string[];
+  readonly fallbackReplacementSize?: RadialSize;
+}
+
+export type GradientStateOperationResult =
+  | GradientStateOperationSuccess
+  | GradientStateOperationFailure;
 
 function isSameUnitValue(
   a: Angle | Length | LengthPercentage | StopPosition | undefined,
@@ -278,6 +335,75 @@ export function createDefaultLinearGradient(): Gradient {
   });
 }
 
+export interface SavedRadialGeometry {
+  readonly shape?: RadialShape;
+  readonly size?: RadialSize;
+  readonly position?: GradientPosition;
+}
+
+export interface PreviewSize2D {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Creates the explicit default Radial geometry (`ellipse farthest-corner at 50% 50%`)
+ * used the first time a session switches to `radial`.
+ */
+export function createDefaultRadialGeometry(): {
+  readonly shape: 'ellipse';
+  readonly size: RadialSize;
+  readonly position: GradientPosition;
+} {
+  return {
+    shape: 'ellipse',
+    size: radialExtentSize('farthest-corner'),
+    position: gradientPosition(positionValue(percentage(50)), positionValue(percentage(50))),
+  };
+}
+
+function buildRadialKindOptions(
+  shape: RadialShape | undefined,
+  size: RadialSize | undefined,
+  position: GradientPosition | undefined,
+  incompatibleStopPosition?: 'error' | 'convert-angle' | 'drop',
+): SetRadialGradientKindOptions {
+  const base = {
+    position,
+    ...(incompatibleStopPosition === undefined ? {} : { incompatibleStopPosition }),
+  };
+
+  if (shape === 'circle') {
+    const circleSize: CircleRadialSize | undefined =
+      size === undefined || isRadialExtentSize(size) || isCircleRadialRadiusSize(size)
+        ? size
+        : undefined;
+    return {
+      ...base,
+      shape: 'circle',
+      size: circleSize,
+    };
+  }
+
+  if (shape === 'ellipse') {
+    const ellipseSize: EllipseRadialSize | undefined =
+      size === undefined || isRadialExtentSize(size) || isEllipseRadialRadiiSize(size)
+        ? size
+        : undefined;
+    return {
+      ...base,
+      shape: 'ellipse',
+      size: ellipseSize,
+    };
+  }
+
+  return {
+    ...base,
+    shape: undefined,
+    size,
+  };
+}
+
 /**
  * Creates the minimal 2-stop PoC Gradient used for the `#18` UI foundation
  * regression harness. Includes one `srgb` stop and one `hsl` stop so both
@@ -357,6 +483,15 @@ export function useGradientState(options?: UseGradientStateOptions) {
   let nextStopSequence = 1;
   let pendingTransaction: PendingTransaction | null = null;
 
+  // Session-only per-kind geometry memory so switching Linear <-> Radial restores
+  // each kind's last edited geometry while stops, colors, and repeating stay shared.
+  let savedLinearDirection: LinearDirection | undefined =
+    initial.kind === 'linear' ? initial.direction : linearAngleDirection(angle(135, 'deg'));
+  let savedRadialGeometry: SavedRadialGeometry | null =
+    initial.kind === 'radial'
+      ? { shape: initial.shape, size: initial.size, position: initial.position }
+      : null;
+
   function allocateStopId(stops: readonly GradientStop[]): string {
     const existingIds = new Set(stops.map((stop) => stop.id));
     while (existingIds.has(`stop-${nextStopSequence}`)) {
@@ -379,15 +514,28 @@ export function useGradientState(options?: UseGradientStateOptions) {
   const repeatingPeriod = computed<RepeatingPeriodInfo | null>(() =>
     computeRepeatingPeriodInfo(colorStops.value),
   );
+  const hasNonPercentStop = computed<boolean>(() =>
+    gradient.value.stops.some((stop) => stop.position !== undefined && stop.position.unit !== '%'),
+  );
 
   /**
    * Horizontal (`90deg`) CSS rendering for the Stop editing track, generated
    * through `@gradator/css`'s real Serializer while preserving `repeating` and
    * all stops verbatim.
+   *
+   * For `radial`, only synthesizes the horizontal track when no stop specifies
+   * a non-`%` unit (`<length>`), because radial length stops are measured along
+   * the radial ray rather than the StopTrack's DOM width.
    */
   const horizontalTrackCss = computed<string | null>(() => {
     const current = gradient.value;
-    if (current.kind !== 'linear') {
+    if (current.kind !== 'linear' && current.kind !== 'radial') {
+      return null;
+    }
+    if (
+      current.kind === 'radial' &&
+      current.stops.some((stop) => stop.position !== undefined && stop.position.unit !== '%')
+    ) {
       return null;
     }
     const horizontalLinear = createLinearGradient({
@@ -488,7 +636,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
    * preserve both their values and object references.
    */
   function applyOperation(
-    operation: (current: Gradient) => GradientOperationResult<Gradient>,
+    operation: (current: Gradient) => GradientStateOperationResult,
     applyOptions?: OperationApplyOptions,
   ): GradientStateOperationResult {
     const commit = applyOptions?.commit ?? true;
@@ -534,7 +682,14 @@ export function useGradientState(options?: UseGradientStateOptions) {
     const current = gradient.value;
     const result = operation(current);
     if (!result.ok) {
-      lastOperationError.value = result.error;
+      // Confirmation-required fallback gates are surfaced via dedicated Inspector
+      // prompts rather than recording a persistent fatal error alert.
+      if (
+        result.conversionKind !== 'fallback-extent' &&
+        result.conversionKind !== 'fallback-replace'
+      ) {
+        lastOperationError.value = result.error;
+      }
       return result;
     }
 
@@ -546,7 +701,9 @@ export function useGradientState(options?: UseGradientStateOptions) {
         gradient.value = nextGradient;
         emitCommit(current, nextGradient, reason);
       }
-      return { ok: true, gradient: gradient.value };
+      return result.conversionKind === undefined
+        ? { ok: true, gradient: gradient.value }
+        : { ok: true, gradient: gradient.value, conversionKind: result.conversionKind };
     }
 
     if (pendingTransaction === null) {
@@ -566,16 +723,300 @@ export function useGradientState(options?: UseGradientStateOptions) {
       gradient.value = nextGradient;
     }
 
-    return { ok: true, gradient: gradient.value, transactionId: pendingTransaction.id };
+    return result.conversionKind === undefined
+      ? { ok: true, gradient: gradient.value, transactionId: pendingTransaction.id }
+      : {
+          ok: true,
+          gradient: gradient.value,
+          transactionId: pendingTransaction.id,
+          conversionKind: result.conversionKind,
+        };
   }
 
   function setKind(kind: GradientKind): GradientStateOperationResult {
     return applyOperation(
-      (current) =>
-        kind === 'conic'
-          ? setGradientKind(current, 'conic', { incompatibleStopPosition: 'drop' })
-          : setGradientKind(current, kind, { incompatibleStopPosition: 'convert-angle' }),
+      (current) => {
+        if (current.kind === kind) {
+          return { ok: true, gradient: current };
+        }
+
+        const result =
+          kind === 'conic'
+            ? setGradientKind(current, 'conic', { incompatibleStopPosition: 'drop' })
+            : kind === 'linear'
+              ? setGradientKind(current, 'linear', {
+                  direction: savedLinearDirection,
+                  incompatibleStopPosition: 'convert-angle',
+                })
+              : (() => {
+                  const targetRadial = savedRadialGeometry ?? createDefaultRadialGeometry();
+                  return setGradientKind(
+                    current,
+                    'radial',
+                    buildRadialKindOptions(
+                      targetRadial.shape,
+                      targetRadial.size,
+                      targetRadial.position,
+                      'convert-angle',
+                    ),
+                  );
+                })();
+
+        if (result.ok) {
+          if (current.kind === 'linear') {
+            savedLinearDirection = current.direction;
+          } else if (current.kind === 'radial') {
+            savedRadialGeometry = {
+              shape: current.shape,
+              size: current.size,
+              position: current.position,
+            };
+          }
+        }
+        return result;
+      },
       { commit: true, operationKey: 'set-kind', reason: `set-kind:${kind}` },
+    );
+  }
+
+  function setRadialShape(
+    nextShape: RadialShape,
+    previewSize?: PreviewSize2D,
+    shapeOptions?: RadialFallbackOptions,
+  ): GradientStateOperationResult {
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'radial') {
+          return { ok: true, gradient: current };
+        }
+
+        let nextSize: RadialSize | undefined = current.size;
+        let conversionKind: RadialConversionKind = 'exact';
+
+        if (current.size !== undefined && !isRadialExtentSize(current.size)) {
+          const converted = convertCustomRadialSizeForShape(
+            current.size,
+            nextShape,
+            previewSize?.width ?? 0,
+            previewSize?.height ?? 0,
+          );
+          conversionKind = converted.conversionKind;
+          if (
+            converted.conversionKind === 'fallback-extent' &&
+            shapeOptions?.allowFallbackReplace !== true
+          ) {
+            return {
+              ok: false,
+              error: {
+                code: 'INVALID_GEOMETRY',
+                message:
+                  'Custom radial size cannot be converted automatically; explicit replacement with farthest-corner is required.',
+              },
+              conversionKind: 'fallback-extent',
+              fallbackReplacementSize: converted.size,
+            };
+          }
+          nextSize = converted.size;
+        }
+
+        const updated = setGradientKind(
+          current,
+          'radial',
+          buildRadialKindOptions(nextShape, nextSize, current.position),
+        );
+        return updated.ok ? { ...updated, conversionKind } : updated;
+      },
+      { commit: true, operationKey: 'radial-shape', reason: 'radial-shape' },
+    );
+  }
+
+  function setRadialExtent(extent: RadialExtent): GradientStateOperationResult {
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'radial') {
+          return { ok: true, gradient: current };
+        }
+        return setGradientKind(
+          current,
+          'radial',
+          buildRadialKindOptions(current.shape, radialExtentSize(extent), current.position),
+        );
+      },
+      { commit: true, operationKey: 'radial-size', reason: 'radial-extent' },
+    );
+  }
+
+  function setRadialCustomMode(
+    previewSize: PreviewSize2D,
+    customOptions?: RadialFallbackOptions,
+  ): GradientStateOperationResult {
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'radial') {
+          return { ok: true, gradient: current };
+        }
+        if (current.size !== undefined && !isRadialExtentSize(current.size)) {
+          return { ok: true, gradient: current, conversionKind: 'exact' };
+        }
+
+        const resolution = resolveExtentToCustomConversion(
+          current,
+          previewSize.width,
+          previewSize.height,
+        );
+        if (resolution.conversionKind === 'fallback-replace') {
+          if (customOptions?.allowFallbackReplace !== true) {
+            return {
+              ok: false,
+              error: {
+                code: 'INVALID_GEOMETRY',
+                message:
+                  'Effective radial extent radii cannot be resolved; explicit replacement is required.',
+              },
+              conversionKind: 'fallback-replace',
+              fallbackReason: resolution.reason,
+              fallbackUnsupportedUnits: resolution.unsupportedUnits,
+              fallbackReplacementSize: resolution.replacementSize,
+            };
+          }
+          const updated = setGradientKind(
+            current,
+            'radial',
+            buildRadialKindOptions(current.shape, resolution.replacementSize, current.position),
+          );
+          return updated.ok ? { ...updated, conversionKind: 'fallback-replace' } : updated;
+        }
+
+        const updated = setGradientKind(
+          current,
+          'radial',
+          buildRadialKindOptions(current.shape, resolution.size, current.position),
+        );
+        return updated.ok ? { ...updated, conversionKind: 'exact' } : updated;
+      },
+      { commit: true, operationKey: 'radial-size', reason: 'radial-custom-mode' },
+    );
+  }
+
+  function setRadialSize(
+    nextSize: RadialSize,
+    editOptions?: LiveEditOptions,
+  ): GradientStateOperationResult {
+    const commit = editOptions?.commit ?? true;
+    const operationKey = editOptions?.operationKey ?? 'radial-size';
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'radial') {
+          return { ok: true, gradient: current };
+        }
+        if (!isFiniteRadialSize(nextSize)) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message: 'Radial size must contain finite non-negative numbers.',
+            },
+          };
+        }
+        return setGradientKind(
+          current,
+          'radial',
+          buildRadialKindOptions(current.shape, nextSize, current.position),
+        );
+      },
+      {
+        commit,
+        operationKey,
+        transactionId: editOptions?.transactionId,
+        gestureId: editOptions?.gestureId,
+        reason: operationKey,
+      },
+    );
+  }
+
+  function setRadialPosition(
+    nextPosition: GradientPosition,
+    editOptions?: LiveEditOptions,
+  ): GradientStateOperationResult {
+    const commit = editOptions?.commit ?? true;
+    const operationKey = editOptions?.operationKey ?? 'radial-center';
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'radial') {
+          return { ok: true, gradient: current };
+        }
+        if (!isFiniteGradientPosition(nextPosition)) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message: 'Radial position must contain finite numbers.',
+            },
+          };
+        }
+        return setGradientKind(
+          current,
+          'radial',
+          buildRadialKindOptions(current.shape, current.size, nextPosition),
+        );
+      },
+      {
+        commit,
+        operationKey,
+        transactionId: editOptions?.transactionId,
+        gestureId: editOptions?.gestureId,
+        reason: operationKey,
+      },
+    );
+  }
+
+  function setRadialPositionAxisPercent(
+    axis: 'x' | 'y',
+    percentValue: number,
+    editOptions?: LiveEditOptions,
+  ): GradientStateOperationResult {
+    const commit = editOptions?.commit ?? true;
+    const operationKey = editOptions?.operationKey ?? `radial-center-${axis}`;
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'radial') {
+          return { ok: true, gradient: current };
+        }
+        if (!Number.isFinite(percentValue)) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message: 'Radial position percentage must be a finite number.',
+            },
+          };
+        }
+        const normalized = normalizeZero(percentValue);
+        const nextValue = positionValue(percentage(normalized));
+        const nextPos =
+          axis === 'x'
+            ? gradientPosition(nextValue, current.position?.y ?? positionValue(percentage(50)))
+            : gradientPosition(current.position?.x ?? positionValue(percentage(50)), nextValue);
+        return setGradientKind(
+          current,
+          'radial',
+          buildRadialKindOptions(current.shape, current.size, nextPos),
+        );
+      },
+      {
+        commit,
+        operationKey,
+        transactionId: editOptions?.transactionId,
+        gestureId: editOptions?.gestureId,
+        reason: operationKey,
+      },
+    );
+  }
+
+  function resetRadialPosition(): GradientStateOperationResult {
+    return setRadialPosition(
+      gradientPosition(positionValue(percentage(50)), positionValue(percentage(50))),
+      { commit: true, operationKey: 'radial-center-reset' },
     );
   }
 
@@ -845,6 +1286,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
     colorStops,
     canRemoveStop,
     repeatingPeriod,
+    hasNonPercentStop,
     selectedStop,
     angleDegrees,
     applyOperation,
@@ -853,6 +1295,13 @@ export function useGradientState(options?: UseGradientStateOptions) {
     setKind,
     setRepeating,
     setAngleDegrees,
+    setRadialShape,
+    setRadialExtent,
+    setRadialCustomMode,
+    setRadialSize,
+    setRadialPosition,
+    setRadialPositionAxisPercent,
+    resetRadialPosition,
     setStopColor,
     setStopPosition,
     setStopPositionAndOrder,

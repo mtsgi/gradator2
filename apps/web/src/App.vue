@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import type { Color } from '@gradator/core';
+import type {
+  Color,
+  GradientKind,
+  GradientPosition,
+  RadialExtent,
+  RadialGradient,
+  RadialShape,
+  RadialSize,
+} from '@gradator/core';
 import { Code2, Layers, Palette, SlidersHorizontal } from '@lucide/vue';
 import { ConfigProvider } from 'reka-ui';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
@@ -9,15 +17,24 @@ import EditorToolbar from './components/editor/EditorToolbar.vue';
 import GradientCanvas from './components/editor/GradientCanvas.vue';
 import GradientInspector from './components/editor/GradientInspector.vue';
 import LinearCanvasGuide from './components/editor/LinearCanvasGuide.vue';
+import RadialCanvasGuide from './components/editor/RadialCanvasGuide.vue';
 import StopList from './components/editor/StopList.vue';
 import StopTrack from './components/editor/StopTrack.vue';
 import UiColorEditorPanel, {
   type ColorPickerEventMeta,
 } from './components/ui/UiColorEditorPanel.vue';
 import { useGestureTransactions } from './composables/useGestureTransactions.ts';
-import { useGradientState } from './composables/useGradientState.ts';
+import {
+  useGradientState,
+  type RadialFallbackOptions,
+  type RadialFallbackPrompt,
+} from './composables/useGradientState.ts';
 import { formatColorCss } from './lib/color-adapter.ts';
-import { resolveLinearAngleDegrees, type CanvasAspectRatio } from './lib/linear-geometry.ts';
+import {
+  resolveLinearAngleDegrees,
+  type CanvasAspectRatio,
+  type Rect2D,
+} from './lib/linear-geometry.ts';
 import { getStopPercent } from './lib/stop-helpers.ts';
 
 type MobileTab = 'gradient' | 'stops' | 'color' | 'css';
@@ -44,12 +61,21 @@ const {
   colorStops,
   canRemoveStop,
   repeatingPeriod,
+  hasNonPercentStop,
   selectedStop,
   angleDegrees,
   commitPending,
   cancelPending,
+  setKind,
   setRepeating,
   setAngleDegrees,
+  setRadialShape,
+  setRadialExtent,
+  setRadialCustomMode,
+  setRadialSize,
+  setRadialPosition,
+  setRadialPositionAxisPercent,
+  resetRadialPosition,
   setStopColor,
   setStopPositionAndOrder,
   addColorStopAt,
@@ -71,6 +97,8 @@ const showGuide = ref(true);
 const cssOutputMode = ref<CssOutputMode>('declaration');
 const mobileTab = ref<MobileTab>('gradient');
 const isMobileViewport = ref(false);
+const previewRect = ref<Rect2D>({ x: 0, y: 0, width: 0, height: 0 });
+const radialFallbackPrompt = ref<RadialFallbackPrompt | null>(null);
 
 const copyStatus = ref<'idle' | 'copied' | 'fallback'>('idle');
 const copyMessage = ref('');
@@ -107,6 +135,10 @@ watch(showGuide, (visible) => {
   }
 });
 
+watch(gradient, () => {
+  radialFallbackPrompt.value = null;
+});
+
 const effectiveLinearAngle = computed(() => {
   if (angleDegrees.value !== null) {
     return angleDegrees.value;
@@ -117,6 +149,10 @@ const effectiveLinearAngle = computed(() => {
   }
   return 180;
 });
+
+const activeRadialGradient = computed<RadialGradient | null>(() =>
+  gradient.value.kind === 'radial' ? gradient.value : null,
+);
 
 const activeSerializationResult = computed(() =>
   cssOutputMode.value === 'declaration' ? declaration.value : serialization.value,
@@ -163,6 +199,19 @@ function getStopColorOperationKey(stopId: string, meta: ColorPickerEventMeta): s
   return `stop-color:${targetStopId}:${meta.source}`;
 }
 
+function handlePreviewRectUpdate(nextRect: Rect2D): void {
+  previewRect.value = nextRect;
+}
+
+function handleSelectKind(kind: GradientKind): void {
+  if (gradient.value.kind === kind || kind === 'conic') {
+    return;
+  }
+  radialFallbackPrompt.value = null;
+  colorEditorRef.value?.flushPending();
+  gestureTracker.runDiscrete(() => setKind(kind));
+}
+
 function handleAngleLiveUpdate(degrees: number, gestureId: number): void {
   gestureTracker.runLive(gestureId, 'set-angle', (opts) => setAngleDegrees(degrees, opts));
 }
@@ -177,6 +226,108 @@ function handleAngleLiveCancel(gestureId: number): void {
 
 function handleAngleDiscreteUpdate(degrees: number): void {
   gestureTracker.runDiscrete(() => setAngleDegrees(degrees, { commit: true }));
+}
+
+function handleRadialShapeChange(shape: RadialShape, options?: RadialFallbackOptions): void {
+  const result = gestureTracker.runDiscrete(() =>
+    setRadialShape(
+      shape,
+      {
+        width: previewRect.value.width,
+        height: previewRect.value.height,
+      },
+      options,
+    ),
+  );
+  if (
+    !result.ok &&
+    result.conversionKind === 'fallback-extent' &&
+    result.fallbackReplacementSize !== undefined
+  ) {
+    radialFallbackPrompt.value = {
+      kind: 'shape-to-circle',
+      conversionKind: 'fallback-extent',
+      targetShape: shape,
+      replacementSize: result.fallbackReplacementSize,
+    };
+    return;
+  }
+  radialFallbackPrompt.value = null;
+}
+
+function handleRadialExtentChange(extent: RadialExtent): void {
+  radialFallbackPrompt.value = null;
+  gestureTracker.runDiscrete(() => setRadialExtent(extent));
+}
+
+function handleRadialCustomSizeSelect(options?: RadialFallbackOptions): void {
+  const result = gestureTracker.runDiscrete(() =>
+    setRadialCustomMode(
+      {
+        width: previewRect.value.width,
+        height: previewRect.value.height,
+      },
+      options,
+    ),
+  );
+  if (
+    !result.ok &&
+    result.conversionKind === 'fallback-replace' &&
+    result.fallbackReplacementSize !== undefined
+  ) {
+    radialFallbackPrompt.value = {
+      kind: 'extent-to-custom',
+      conversionKind: 'fallback-replace',
+      reason: result.fallbackReason ?? 'non-finite',
+      unsupportedUnits: result.fallbackUnsupportedUnits ?? [],
+      replacementSize: result.fallbackReplacementSize,
+    };
+    return;
+  }
+  radialFallbackPrompt.value = null;
+}
+
+function handleDismissRadialFallbackPrompt(): void {
+  radialFallbackPrompt.value = null;
+}
+
+function handleRadialSizeDiscreteUpdate(size: RadialSize): void {
+  radialFallbackPrompt.value = null;
+  gestureTracker.runDiscrete(() => setRadialSize(size, { commit: true }));
+}
+
+function handleRadialPositionAxisDiscreteUpdate(axis: 'x' | 'y', percent: number): void {
+  radialFallbackPrompt.value = null;
+  gestureTracker.runDiscrete(() => setRadialPositionAxisPercent(axis, percent, { commit: true }));
+}
+
+function handleRadialPositionReset(): void {
+  radialFallbackPrompt.value = null;
+  gestureTracker.runDiscrete(() => resetRadialPosition());
+}
+
+function handleRadialCenterLiveUpdate(position: GradientPosition, gestureId: number): void {
+  gestureTracker.runLive(gestureId, 'radial-center', (opts) => setRadialPosition(position, opts));
+}
+
+function handleRadialCenterLiveCommit(_position: GradientPosition, gestureId: number): void {
+  gestureTracker.commit('radial-center', gestureId);
+}
+
+function handleRadialCenterLiveCancel(gestureId: number): void {
+  gestureTracker.cancel('radial-center', gestureId);
+}
+
+function handleRadialRadiusLiveUpdate(axis: 'x' | 'y', size: RadialSize, gestureId: number): void {
+  gestureTracker.runLive(gestureId, `radial-radius-${axis}`, (opts) => setRadialSize(size, opts));
+}
+
+function handleRadialRadiusLiveCommit(axis: 'x' | 'y', _size: RadialSize, gestureId: number): void {
+  gestureTracker.commit(`radial-radius-${axis}`, gestureId);
+}
+
+function handleRadialRadiusLiveCancel(axis: 'x' | 'y', gestureId: number): void {
+  gestureTracker.cancel(`radial-radius-${axis}`, gestureId);
 }
 
 function handleRepeatingChange(repeating: boolean): void {
@@ -343,6 +494,7 @@ async function handleCopyCss(): Promise<void> {
         :active-kind="gradient.kind"
         :can-copy="canCopyCss"
         :copy-status="copyStatus"
+        @select:kind="handleSelectKind"
         @copy="handleCopyCss"
       />
 
@@ -352,13 +504,16 @@ async function handleCopyCss(): Promise<void> {
             v-model:aspect-ratio="aspectRatio"
             v-model:show-guide="showGuide"
             :serialized-css="serializedCss"
+            @update:preview-rect="handlePreviewRectUpdate"
           >
-            <template #guide="{ stageWidth, stageHeight, previewRect, angleHandleOffset }">
+            <template
+              #guide="{ stageWidth, stageHeight, previewRect: slotPreviewRect, angleHandleOffset }"
+            >
               <LinearCanvasGuide
                 v-if="gradient.kind === 'linear'"
                 :stage-width="stageWidth"
                 :stage-height="stageHeight"
-                :preview-rect="previewRect"
+                :preview-rect="slotPreviewRect"
                 :angle-handle-offset="angleHandleOffset"
                 :direction="gradient.direction"
                 :repeating="gradient.repeating"
@@ -369,6 +524,31 @@ async function handleCopyCss(): Promise<void> {
                 @update:angle="handleAngleLiveUpdate"
                 @commit:angle="handleAngleLiveCommit"
                 @cancel:angle="handleAngleLiveCancel"
+                @select:stop="handleSelectStop"
+                @update:stop-position="handleStopPositionLiveUpdate"
+                @commit:stop-position="handleStopPositionLiveCommit"
+                @cancel:stop-position="handleStopPositionLiveCancel"
+                @add:stop-at="handleAddStopAt"
+                @remove:stop="handleRemoveStop"
+              />
+              <RadialCanvasGuide
+                v-else-if="gradient.kind === 'radial'"
+                :stage-width="stageWidth"
+                :stage-height="stageHeight"
+                :preview-rect="slotPreviewRect"
+                :gradient="gradient"
+                :repeating="gradient.repeating"
+                :repeating-period="repeatingPeriod"
+                :color-stops="colorStops"
+                :selected-stop-id="selectedStop?.id ?? null"
+                :can-remove-stop="canRemoveStop"
+                :has-non-percent-stop="hasNonPercentStop"
+                @update:center="handleRadialCenterLiveUpdate"
+                @commit:center="handleRadialCenterLiveCommit"
+                @cancel:center="handleRadialCenterLiveCancel"
+                @update:radius="handleRadialRadiusLiveUpdate"
+                @commit:radius="handleRadialRadiusLiveCommit"
+                @cancel:radius="handleRadialRadiusLiveCancel"
                 @select:stop="handleSelectStop"
                 @update:stop-position="handleStopPositionLiveUpdate"
                 @commit:stop-position="handleStopPositionLiveCommit"
@@ -388,6 +568,7 @@ async function handleCopyCss(): Promise<void> {
             :repeating="gradient.repeating"
             :repeating-period="repeatingPeriod"
             :can-remove-stop="canRemoveStop"
+            :has-non-percent-stop="hasNonPercentStop"
             @select:stop="handleSelectStop"
             @update:stop-position="handleStopPositionLiveUpdate"
             @commit:stop-position="handleStopPositionLiveCommit"
@@ -444,11 +625,22 @@ async function handleCopyCss(): Promise<void> {
               <GradientInspector
                 :kind="gradient.kind"
                 :angle-degrees="effectiveLinearAngle"
+                :radial-gradient="activeRadialGradient"
+                :radial-fallback-prompt="radialFallbackPrompt"
+                :preview-width="previewRect.width"
+                :preview-height="previewRect.height"
                 :repeating="gradient.repeating"
                 @update:angle-live="handleAngleLiveUpdate"
                 @commit:angle-live="handleAngleLiveCommit"
                 @cancel:angle-live="handleAngleLiveCancel"
                 @update:angle-discrete="handleAngleDiscreteUpdate"
+                @update:radial-shape="handleRadialShapeChange"
+                @update:radial-extent="handleRadialExtentChange"
+                @select:radial-custom-size="handleRadialCustomSizeSelect"
+                @dismiss:radial-fallback-prompt="handleDismissRadialFallbackPrompt"
+                @update:radial-size="handleRadialSizeDiscreteUpdate"
+                @update:radial-position-axis-percent="handleRadialPositionAxisDiscreteUpdate"
+                @reset:radial-position="handleRadialPositionReset"
                 @update:repeating="handleRepeatingChange"
               />
             </div>

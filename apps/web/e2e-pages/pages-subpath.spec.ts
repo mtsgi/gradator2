@@ -147,6 +147,18 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
       () => (window as unknown as { __pagesCopiedCss: string }).__pagesCopiedCss,
     );
     expect(copiedText).toBe(expectedCss);
+
+    // Switch to Radial on production subpath build and verify serialized CSS + real CSS preview
+    await page.getByTestId('kind-btn-radial').click();
+    await expect(page.getByTestId('kind-btn-radial')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('radial-canvas-guide')).toBeVisible();
+    await expect(cssOutput).toHaveText(
+      'background-image: radial-gradient(ellipse farthest-corner at 50% 50%, rgb(56 189 248) 0%, rgb(56 189 248) 50%, rgb(139 92 246) 100%);',
+    );
+    await expect(page.getByTestId('gradient-preview')).toHaveCSS(
+      'background-image',
+      /radial-gradient\(/,
+    );
   });
 
   test('ignores ?harness=ui-foundation in production and renders the normal editor', async ({

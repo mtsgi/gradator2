@@ -14,9 +14,12 @@ interface StopTrackProps {
   repeating: boolean;
   repeatingPeriod: RepeatingPeriodInfo | null;
   canRemoveStop: boolean;
+  hasNonPercentStop?: boolean;
 }
 
-const props = defineProps<StopTrackProps>();
+const props = withDefaults(defineProps<StopTrackProps>(), {
+  hasNonPercentStop: false,
+});
 
 const emit = defineEmits<{
   'select:stop': [stopId: string];
@@ -504,7 +507,14 @@ onBeforeUnmount(() => {
         @lostpointercapture="handleBarLostPointerCapture"
         @contextmenu.prevent
       >
-        <div class="stop-track__fill" :style="trackFillStyle" data-testid="stop-track-fill" />
+        <div
+          class="stop-track__fill"
+          :class="{
+            'stop-track__fill--fallback': horizontalTrackCss === null && hasNonPercentStop,
+          }"
+          :style="trackFillStyle"
+          data-testid="stop-track-fill"
+        />
 
         <div
           v-if="repeatingBracketStyle && !repeatingPeriod?.isDegenerate"
@@ -545,6 +555,16 @@ onBeforeUnmount(() => {
         <span>50%</span>
         <span>100%</span>
       </div>
+
+      <p
+        v-if="horizontalTrackCss === null && hasNonPercentStop"
+        class="stop-track__fallback-note"
+        data-testid="stop-track-fallback-note"
+      >
+        % 以外の単位を含む Stop
+        があるため、トラック背景の描画を省略しています（プレビュー・一覧・CSS
+        出力では元の単位を保持します）。
+      </p>
     </div>
   </section>
 </template>
@@ -691,6 +711,22 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   font-family: var(--font-mono);
   font-size: 0.7rem;
+  color: var(--color-text-muted);
+}
+
+.stop-track__fill--fallback {
+  background-color: var(--color-surface-subtle);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgb(150 155 168 / 0.14) 0 6px,
+    transparent 6px 12px
+  );
+}
+
+.stop-track__fallback-note {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.4;
   color: var(--color-text-muted);
 }
 
