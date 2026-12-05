@@ -6,7 +6,12 @@ import {
   NumberFieldInput,
   NumberFieldRoot,
 } from 'reka-ui';
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
+import {
+  formatNumberFieldDisplay,
+  isDistinctNumericDraftInput,
+  shouldCommitNumberFieldValue,
+} from './number-field-precision.ts';
 
 interface UiNumberFieldProps {
   modelValue: number;
@@ -43,17 +48,29 @@ const resolvedFormatOptions = computed<Intl.NumberFormatOptions>(() => ({
   ...props.formatOptions,
 }));
 
-const displayedNumber = computed(() => {
-  const formatted = new Intl.NumberFormat('en-US', resolvedFormatOptions.value).format(
-    props.modelValue,
-  );
-  return Number(formatted);
-});
+const formattedDisplayText = computed(() =>
+  formatNumberFieldDisplay(props.modelValue, resolvedFormatOptions.value, 'en-US'),
+);
 
 let hasUserInteraction = false;
 
+watch(
+  () => props.modelValue,
+  () => {
+    hasUserInteraction = false;
+  },
+);
+
 function markInteracted(): void {
   hasUserInteraction = true;
+}
+
+function handleRawInput(event: Event): void {
+  const inputEl = event.target as HTMLInputElement | null;
+  if (!inputEl) {
+    return;
+  }
+  hasUserInteraction = isDistinctNumericDraftInput(inputEl.value, formattedDisplayText.value);
 }
 
 function handleInputKeyDown(event: KeyboardEvent): void {
@@ -73,15 +90,15 @@ function handleUpdate(value: number | undefined): void {
   const interacted = hasUserInteraction;
   hasUserInteraction = false;
 
-  if (value === undefined || !Number.isFinite(value)) {
-    return;
-  }
-  if (Object.is(value, props.modelValue)) {
-    return;
-  }
-  // Ignore blur re-commits of an untouched formatted display string so fractional
-  // model precision is not quantized just by tabbing through the field.
-  if (!interacted && Object.is(value, displayedNumber.value)) {
+  if (
+    !shouldCommitNumberFieldValue({
+      nextValue: value,
+      currentModelValue: props.modelValue,
+      formattedDisplayText: formattedDisplayText.value,
+      hasUserInteraction: interacted,
+    }) ||
+    value === undefined
+  ) {
     return;
   }
   emit('update:modelValue', value);
@@ -117,7 +134,7 @@ function handleUpdate(value: number | undefined): void {
       <NumberFieldInput
         class="ui-number-field__input"
         :aria-label="ariaLabel"
-        @input="markInteracted"
+        @input="handleRawInput"
         @wheel="markInteracted"
         @keydown="handleInputKeyDown"
       />

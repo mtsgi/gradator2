@@ -82,7 +82,7 @@ npm run preview:pages
 
 ## 公開・デプロイ（GitHub Pages）
 
-`apps/web`（Linear / Radial Interactive Editor）は GitHub Pages で公開する構成を備えています。
+`apps/web`（Linear / Radial / Conic Interactive Editor）は GitHub Pages で公開する構成を備えています。
 
 - **公開先 URL**: https://mtsgi.github.io/gradator2/ （初回公開後に利用可能）
 - **デプロイ方式**: [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) 上で `master` ブランチの全 CI 検証（format / lint / type-check / unit test / build / Playwright E2E / `/gradator2/` 本番サブパス検証）が成功した場合のみ、同一コミットのビルド成果物（`dist-pages/`）を公式 GitHub Pages Actions（`configure-pages` / `upload-pages-artifact` / `deploy-pages`）で自動公開します。PR や CI 失敗時はデプロイされません。
@@ -92,6 +92,8 @@ GitHub Pages の初期設定（`Settings > Pages > Source: GitHub Actions`）、
 
 ## 開発状況
 
-`@gradator/core`・`@gradator/css`（Serializer）および `apps/web` の `linear-gradient` / `radial-gradient`（`repeating-*` 対応）ビジュアルエディタ（Interactive Canvas・水平 Stop トラック・常設インスペクター・常設カラー編集パネル・リアルタイム CSS 出力・レスポンシブ対応）と GitHub Pages 先行公開 CI/CD 基盤を実装済みです。`conic-gradient` 編集、CSS Parser、プリセット管理、公開ドキュメントサイト統合は後続 Issue で対応予定です。
+`@gradator/core`・`@gradator/css`（Serializer）および `apps/web` の `linear-gradient` / `radial-gradient` / `conic-gradient`（すべて `repeating-*` 対応）ビジュアルエディタ（Interactive Canvas・水平 Stop トラック・常設インスペクター・常設カラー編集パネル・リアルタイム CSS 出力・レスポンシブ対応）と GitHub Pages 先行公開 CI/CD 基盤を実装済みです。CSS Parser、プリセット管理、公開ドキュメントサイト統合は後続 Issue で対応予定です。
 
 ![Gradator 2 radial-gradient エディタ（デスクトップ）](./docs/images/radial-editor-desktop.png)
+
+![Gradator 2 conic-gradient エディタ（デスクトップ）](./docs/images/conic-editor-desktop.png)

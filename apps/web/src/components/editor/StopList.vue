@@ -1,28 +1,56 @@
 <script setup lang="ts">
-import type { ColorStop, GradientStop } from '@gradator/core';
+import {
+  isAnglePercentage,
+  type AnglePercentage,
+  type ColorStop,
+  type GradientKind,
+  type GradientStop,
+} from '@gradator/core';
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from '@lucide/vue';
 import { colorToHex, formatColorCss } from '../../lib/color-adapter.ts';
+import {
+  CONIC_STOP_UNITS,
+  createConicPosition,
+  getConicInputStep,
+  isConicPositionInRange,
+  type ConicStopUnit,
+} from '../../lib/conic-geometry.ts';
 import { canReorderStopWithNeighbor, getStopPercent } from '../../lib/stop-helpers.ts';
 import UiNumberField from '../ui/UiNumberField.vue';
+import UiSelect, { type UiSelectOption } from '../ui/UiSelect.vue';
 
 interface StopListProps {
+  kind?: GradientKind;
   allStops: readonly GradientStop[];
   colorStops: readonly ColorStop[];
   selectedStopId: string | null;
   canRemoveStop: boolean;
 }
 
-const props = defineProps<StopListProps>();
+const props = withDefaults(defineProps<StopListProps>(), {
+  kind: 'linear',
+});
 
 const emit = defineEmits<{
   'select:stop': [stopId: string];
   'edit:stopColor': [stopId: string];
   'update:stopPosition': [stopId: string, percent: number];
+  'update:stopPositionValue': [stopId: string, position: AnglePercentage];
+  'update:stopUnit': [stopId: string, unit: ConicStopUnit];
   'add:stop': [];
   'duplicate:stop': [stopId: string];
   'remove:stop': [stopId: string];
   'reorder:stop': [stopId: string, direction: 'prev' | 'next'];
 }>();
+
+const CONIC_UNIT_OPTIONS: readonly UiSelectOption[] = CONIC_STOP_UNITS.map((unit) => ({
+  value: unit,
+  label: unit,
+}));
+
+const CONIC_NUMBER_FORMAT_OPTIONS: Intl.NumberFormatOptions = {
+  maximumFractionDigits: 4,
+};
 
 function getPositionValue(stop: ColorStop): number {
   return getStopPercent(stop) ?? 0;
@@ -32,12 +60,44 @@ function isEditablePercentStop(stop: ColorStop): boolean {
   return getStopPercent(stop) !== null;
 }
 
+function getConicStopPosition(stop: ColorStop): AnglePercentage | null {
+  if (props.kind !== 'conic' || stop.position === undefined || !isAnglePercentage(stop.position)) {
+    return null;
+  }
+  return stop.position;
+}
+
+function isOutOfRangeConicStop(stop: ColorStop): boolean {
+  const pos = getConicStopPosition(stop);
+  return pos !== null && !isConicPositionInRange(pos);
+}
+
+function handleConicPositionNumberUpdate(stop: ColorStop, nextValue: number): void {
+  const pos = getConicStopPosition(stop);
+  if (pos === null || !Number.isFinite(nextValue)) {
+    return;
+  }
+  emit('update:stopPositionValue', stop.id, createConicPosition(nextValue, pos.unit));
+}
+
+function handleConicUnitChange(stopId: string, nextUnit: string): void {
+  if (
+    nextUnit === '%' ||
+    nextUnit === 'deg' ||
+    nextUnit === 'rad' ||
+    nextUnit === 'grad' ||
+    nextUnit === 'turn'
+  ) {
+    emit('update:stopUnit', stopId, nextUnit);
+  }
+}
+
 function canMovePrev(stopId: string): boolean {
-  return canReorderStopWithNeighbor(props.allStops, stopId, 'prev');
+  return canReorderStopWithNeighbor(props.allStops, stopId, 'prev', props.kind);
 }
 
 function canMoveNext(stopId: string): boolean {
-  return canReorderStopWithNeighbor(props.allStops, stopId, 'next');
+  return canReorderStopWithNeighbor(props.allStops, stopId, 'next', props.kind);
 }
 </script>
 
@@ -63,6 +123,7 @@ function canMoveNext(stopId: string): boolean {
         class="stop-list__item"
         :class="{ 'stop-list__item--selected': stop.id === selectedStopId }"
         :data-selected="stop.id === selectedStopId ? 'true' : 'false'"
+        :data-out-of-range="isOutOfRangeConicStop(stop) ? 'true' : 'false'"
         :data-testid="`stop-item-${stop.id}`"
         @click="emit('select:stop', stop.id)"
       >
@@ -90,10 +151,19 @@ function canMoveNext(stopId: string): boolean {
             @click.stop="emit('select:stop', stop.id)"
           >
             <span class="stop-list__hex">{{ colorToHex(stop.color) }}</span>
-            <span class="stop-list__space">{{ stop.color.space }}</span>
+            <span class="stop-list__meta-sub">
+              <span class="stop-list__space">{{ stop.color.space }}</span>
+              <span
+                v-if="isOutOfRangeConicStop(stop)"
+                class="stop-list__oor-badge"
+                :data-testid="`stop-out-of-range-badge-${stop.id}`"
+              >
+                範囲外
+              </span>
+            </span>
           </button>
 
-          <div class="stop-list__position" @click.stop>
+          <div v-if="kind !== 'conic'" class="stop-list__position" @click.stop>
             <UiNumberField
               v-if="isEditablePercentStop(stop)"
               :model-value="getPositionValue(stop)"
@@ -108,6 +178,37 @@ function canMoveNext(stopId: string): boolean {
             <span v-else class="stop-list__raw-pos">
               {{ stop.position ? `${stop.position.value}${stop.position.unit}` : 'auto' }}
             </span>
+          </div>
+
+          <span v-else-if="!getConicStopPosition(stop)" class="stop-list__raw-pos">
+            {{ stop.position ? `${stop.position.value}${stop.position.unit}` : 'auto' }}
+          </span>
+        </div>
+
+        <div
+          v-if="kind === 'conic' && getConicStopPosition(stop)"
+          class="stop-list__conic-pos-row"
+          @click.stop
+        >
+          <div class="stop-list__conic-pos-field">
+            <UiNumberField
+              :model-value="getConicStopPosition(stop)!.value"
+              :step="getConicInputStep(getConicStopPosition(stop)!.unit)"
+              :format-options="CONIC_NUMBER_FORMAT_OPTIONS"
+              compact
+              :aria-label="`ストップ ${index + 1} の位置`"
+              @update:model-value="handleConicPositionNumberUpdate(stop, $event)"
+            />
+          </div>
+          <div class="stop-list__conic-unit-select">
+            <UiSelect
+              :model-value="getConicStopPosition(stop)!.unit"
+              :options="CONIC_UNIT_OPTIONS"
+              compact
+              :aria-label="`ストップ ${index + 1} の位置単位`"
+              :trigger-test-id="`stop-unit-select-${stop.id}`"
+              @update:model-value="handleConicUnitChange(stop.id, $event)"
+            />
           </div>
         </div>
 
@@ -279,10 +380,27 @@ function canMoveNext(stopId: string): boolean {
   white-space: nowrap;
 }
 
+.stop-list__meta-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex-wrap: wrap;
+}
+
 .stop-list__space {
   font-size: 0.65rem;
   color: var(--color-text-muted);
   text-transform: uppercase;
+  line-height: 1.2;
+}
+
+.stop-list__oor-badge {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-warning-subtle);
+  color: var(--color-warning);
+  font-size: 0.65rem;
+  font-weight: 600;
   line-height: 1.2;
 }
 
@@ -293,6 +411,27 @@ function canMoveNext(stopId: string): boolean {
 
 .stop-list__position :deep(.ui-number-field) {
   width: 100%;
+}
+
+.stop-list__conic-pos-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.stop-list__conic-pos-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.stop-list__conic-pos-field :deep(.ui-number-field) {
+  width: 100%;
+}
+
+.stop-list__conic-unit-select {
+  width: 5.25rem;
+  flex-shrink: 0;
 }
 
 .stop-list__raw-pos {
@@ -339,6 +478,10 @@ function canMoveNext(stopId: string): boolean {
 
   .stop-list__position {
     width: 8.5rem;
+  }
+
+  .stop-list__conic-unit-select {
+    width: 5.75rem;
   }
 
   .stop-list__action-btn {

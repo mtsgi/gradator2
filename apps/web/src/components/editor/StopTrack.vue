@@ -1,24 +1,49 @@
 <script setup lang="ts">
-import type { ColorStop } from '@gradator/core';
+import {
+  isAnglePercentage,
+  type AnglePercentage,
+  type ColorStop,
+  type GradientKind,
+} from '@gradator/core';
 import { Plus } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { clampChannel, formatColorCss } from '../../lib/color-adapter.ts';
+import {
+  conicPositionToPercent,
+  createConicPosition,
+  formatConicNumber,
+  formatStopPositionText,
+  getConicDragStep,
+  getConicUnitPeriod,
+  isConicPositionInRange,
+  percentToConicPosition,
+  snapConicUnitValue,
+  type ConicRepeatingPeriodInfo,
+} from '../../lib/conic-geometry.ts';
 import { snapPercent } from '../../lib/linear-geometry.ts';
 import { getStopPercent, type RepeatingPeriodInfo } from '../../lib/stop-helpers.ts';
 import { createGestureId } from '../ui/gesture-id.ts';
 
 interface StopTrackProps {
+  kind?: GradientKind;
   colorStops: readonly ColorStop[];
   selectedStopId: string | null;
   horizontalTrackCss: string | null;
+  trackFallbackReason?: string | null;
   repeating: boolean;
   repeatingPeriod: RepeatingPeriodInfo | null;
+  conicRepeatingPeriod?: ConicRepeatingPeriodInfo | null;
   canRemoveStop: boolean;
   hasNonPercentStop?: boolean;
+  hasOmittedStopPosition?: boolean;
 }
 
 const props = withDefaults(defineProps<StopTrackProps>(), {
+  kind: 'linear',
+  trackFallbackReason: null,
+  conicRepeatingPeriod: null,
   hasNonPercentStop: false,
+  hasOmittedStopPosition: false,
 });
 
 const emit = defineEmits<{
@@ -26,6 +51,9 @@ const emit = defineEmits<{
   'update:stopPosition': [stopId: string, percent: number, gestureId: number];
   'commit:stopPosition': [stopId: string, percent: number, gestureId: number];
   'cancel:stopPosition': [stopId: string, gestureId: number];
+  'update:stopPositionValue': [stopId: string, position: AnglePercentage, gestureId: number];
+  'commit:stopPositionValue': [stopId: string, position: AnglePercentage, gestureId: number];
+  'cancel:stopPositionValue': [stopId: string, gestureId: number];
   'add:stopAt': [percent: number];
   'add:stopNearSelected': [];
   'remove:stop': [stopId: string];
@@ -36,7 +64,9 @@ interface ActiveTrackDrag {
   readonly pointerId: number;
   readonly gestureId: number;
   readonly captureEl: HTMLElement;
+  readonly conicUnit: AnglePercentage['unit'] | null;
   lastValue: number;
+  lastConicPosition: AnglePercentage | null;
   hasLiveUpdate: boolean;
 }
 
@@ -63,12 +93,47 @@ interface TrackStopHandle {
   readonly clampedLeft: number;
   readonly cssColor: string;
   readonly isSelected: boolean;
+  readonly conicPosition: AnglePercentage | null;
+  readonly valueText: string;
+}
+
+interface OutOfRangeTrackStop {
+  readonly id: string;
+  readonly index: number;
+  readonly cssColor: string;
+  readonly side: 'below' | 'above';
+  readonly displayText: string;
+  readonly isSelected: boolean;
 }
 
 const stopHandles = computed<readonly TrackStopHandle[]>(() => {
   const handles: TrackStopHandle[] = [];
   for (let i = 0; i < props.colorStops.length; i += 1) {
     const stop = props.colorStops[i];
+    if (props.kind === 'conic') {
+      if (stop.position === undefined || !isAnglePercentage(stop.position)) {
+        continue;
+      }
+      if (!isConicPositionInRange(stop.position)) {
+        continue;
+      }
+      const relPct = conicPositionToPercent(stop.position);
+      if (relPct === null) {
+        continue;
+      }
+      handles.push({
+        id: stop.id,
+        index: i,
+        percent: relPct,
+        clampedLeft: clampChannel(relPct, 0, 100),
+        cssColor: formatColorCss(stop.color),
+        isSelected: stop.id === props.selectedStopId,
+        conicPosition: stop.position,
+        valueText: formatStopPositionText(stop.position),
+      });
+      continue;
+    }
+
     const percent = getStopPercent(stop);
     if (percent === null) {
       continue;
@@ -80,17 +145,66 @@ const stopHandles = computed<readonly TrackStopHandle[]>(() => {
       clampedLeft: clampChannel(percent, 0, 100),
       cssColor: formatColorCss(stop.color),
       isSelected: stop.id === props.selectedStopId,
+      conicPosition: null,
+      valueText: `${Math.round(percent)}%`,
     });
   }
   return handles;
+});
+
+const outOfRangeTrackStops = computed<readonly OutOfRangeTrackStop[]>(() => {
+  if (props.kind !== 'conic') {
+    return [];
+  }
+  const items: OutOfRangeTrackStop[] = [];
+  for (let i = 0; i < props.colorStops.length; i += 1) {
+    const stop = props.colorStops[i];
+    if (stop.position === undefined || !isAnglePercentage(stop.position)) {
+      continue;
+    }
+    if (isConicPositionInRange(stop.position)) {
+      continue;
+    }
+    items.push({
+      id: stop.id,
+      index: i,
+      cssColor: formatColorCss(stop.color),
+      side: stop.position.value < 0 ? 'below' : 'above',
+      displayText: formatStopPositionText(stop.position),
+      isSelected: stop.id === props.selectedStopId,
+    });
+  }
+  return items;
 });
 
 const trackFillStyle = computed(() => ({
   backgroundImage: props.horizontalTrackCss ?? 'none',
 }));
 
+const showFallbackFill = computed(
+  () =>
+    props.horizontalTrackCss === null &&
+    (props.trackFallbackReason !== null || props.hasNonPercentStop),
+);
+
+const resolvedFallbackNote = computed<string | null>(() => {
+  if (props.horizontalTrackCss !== null) {
+    return null;
+  }
+  if (props.trackFallbackReason !== null) {
+    return props.trackFallbackReason;
+  }
+  if (props.hasNonPercentStop) {
+    return '% 以外の単位を含む Stop があるため、トラック背景の描画を省略しています（プレビュー・一覧・CSS 出力では元の単位を保持します）。';
+  }
+  return null;
+});
+
 const repeatingBracketStyle = computed(() => {
   if (!props.repeating || !props.repeatingPeriod) {
+    return null;
+  }
+  if (props.kind === 'conic' && props.conicRepeatingPeriod?.isOutOfRange) {
     return null;
   }
   const start = clampChannel(props.repeatingPeriod.startPercent, 0, 100);
@@ -101,8 +215,46 @@ const repeatingBracketStyle = computed(() => {
   };
 });
 
+const isRepeatingBadgeWarn = computed(() => {
+  if (props.repeatingPeriod?.isDegenerate) {
+    return true;
+  }
+  if (props.kind === 'conic' && props.conicRepeatingPeriod !== null) {
+    return (
+      props.conicRepeatingPeriod.status === 'degenerate' ||
+      props.conicRepeatingPeriod.status === 'out-of-range' ||
+      props.conicRepeatingPeriod.status === 'uncalculable'
+    );
+  }
+  return false;
+});
+
 const repeatingSpanLabel = computed(() => {
-  if (!props.repeating || !props.repeatingPeriod) {
+  if (!props.repeating) {
+    return null;
+  }
+  if (props.kind === 'conic' && props.conicRepeatingPeriod !== null) {
+    const info = props.conicRepeatingPeriod;
+    if (info.status === 'uncalculable') {
+      return '周期: 算出不可';
+    }
+    if (info.status === 'degenerate') {
+      return '周期: 0%（縮退）';
+    }
+    if (info.status === 'out-of-range') {
+      const startText =
+        info.startPercent !== null ? `${formatConicNumber(info.startPercent, 2)}%` : '?';
+      const endText = info.endPercent !== null ? `${formatConicNumber(info.endPercent, 2)}%` : '?';
+      return `基準周期: 範囲外（${startText}〜${endText}）`;
+    }
+    if (info.status === 'full') {
+      return '周期: 100%（Stop 範囲を狭めると繰り返されます）';
+    }
+    if (info.spanPercent !== null) {
+      return `基準周期: ${formatConicNumber(info.spanPercent, 2)}%`;
+    }
+  }
+  if (!props.repeatingPeriod) {
     return null;
   }
   const formatted = Number(props.repeatingPeriod.spanPercent.toFixed(2));
@@ -114,6 +266,18 @@ const repeatingSpanLabel = computed(() => {
   }
   return `基準周期: ${formatted}%`;
 });
+
+function getRawPercentFromClientX(clientX: number): number {
+  const bar = barRef.value;
+  if (!bar) {
+    return 0;
+  }
+  const rect = bar.getBoundingClientRect();
+  if (rect.width <= 0) {
+    return 0;
+  }
+  return clampChannel(((clientX - rect.left) / rect.width) * 100, 0, 100);
+}
 
 function getPercentFromClientX(clientX: number, shiftKey: boolean): number {
   const bar = barRef.value;
@@ -311,7 +475,9 @@ function handleStopPointerDown(stop: TrackStopHandle, event: PointerEvent): void
     pointerId: event.pointerId,
     gestureId: createGestureId(),
     captureEl,
+    conicUnit: props.kind === 'conic' ? (stop.conicPosition?.unit ?? null) : null,
     lastValue: stop.percent,
+    lastConicPosition: stop.conicPosition,
     hasLiveUpdate: false,
   };
 
@@ -322,6 +488,21 @@ function handleStopPointerDown(stop: TrackStopHandle, event: PointerEvent): void
 
 function handleStopPointerMove(event: PointerEvent): void {
   if (activeDrag === null || activeDrag.pointerId !== event.pointerId) {
+    return;
+  }
+  if (activeDrag.conicUnit !== null) {
+    const rawPercent = getRawPercentFromClientX(event.clientX);
+    const nextPos = percentToConicPosition(rawPercent, activeDrag.conicUnit, {
+      clamp: true,
+      snap: true,
+      shiftKey: event.shiftKey,
+    });
+    if (nextPos === null) {
+      return;
+    }
+    activeDrag.lastConicPosition = nextPos;
+    activeDrag.hasLiveUpdate = true;
+    emit('update:stopPositionValue', activeDrag.stopId, nextPos, activeDrag.gestureId);
     return;
   }
   const nextPercent = getPercentFromClientX(event.clientX, event.shiftKey);
@@ -339,7 +520,16 @@ function handleStopPointerUp(event: PointerEvent): void {
   clearPointerFallbackListeners();
   releaseCaptureSafely(finished.captureEl, finished.pointerId);
   if (finished.hasLiveUpdate) {
-    emit('commit:stopPosition', finished.stopId, finished.lastValue, finished.gestureId);
+    if (finished.conicUnit !== null && finished.lastConicPosition !== null) {
+      emit(
+        'commit:stopPositionValue',
+        finished.stopId,
+        finished.lastConicPosition,
+        finished.gestureId,
+      );
+    } else {
+      emit('commit:stopPosition', finished.stopId, finished.lastValue, finished.gestureId);
+    }
   }
 }
 
@@ -352,7 +542,11 @@ function handleStopPointerCancel(event: PointerEvent): void {
   clearPointerFallbackListeners();
   releaseCaptureSafely(canceled.captureEl, canceled.pointerId);
   if (canceled.hasLiveUpdate) {
-    emit('cancel:stopPosition', canceled.stopId, canceled.gestureId);
+    if (canceled.conicUnit !== null) {
+      emit('cancel:stopPositionValue', canceled.stopId, canceled.gestureId);
+    } else {
+      emit('cancel:stopPosition', canceled.stopId, canceled.gestureId);
+    }
   }
 }
 
@@ -364,7 +558,16 @@ function handleStopLostPointerCapture(event: PointerEvent): void {
   activeDrag = null;
   clearPointerFallbackListeners();
   if (finished.hasLiveUpdate) {
-    emit('commit:stopPosition', finished.stopId, finished.lastValue, finished.gestureId);
+    if (finished.conicUnit !== null && finished.lastConicPosition !== null) {
+      emit(
+        'commit:stopPositionValue',
+        finished.stopId,
+        finished.lastConicPosition,
+        finished.gestureId,
+      );
+    } else {
+      emit('commit:stopPosition', finished.stopId, finished.lastValue, finished.gestureId);
+    }
   }
 }
 
@@ -416,8 +619,6 @@ function handleBarLostPointerCapture(event: PointerEvent): void {
 }
 
 function handleStopKeyDown(stop: TrackStopHandle, event: KeyboardEvent): void {
-  const step = event.shiftKey ? 5 : 1;
-
   if (event.key === 'Delete' || event.key === 'Backspace') {
     if (props.canRemoveStop) {
       event.preventDefault();
@@ -426,6 +627,49 @@ function handleStopKeyDown(stop: TrackStopHandle, event: KeyboardEvent): void {
     return;
   }
 
+  if (props.kind === 'conic' && stop.conicPosition !== null) {
+    const unit = stop.conicPosition.unit;
+    const period = getConicUnitPeriod(unit);
+    const conicStep = getConicDragStep(unit, event.shiftKey);
+    let rawNext: number | null = null;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowUp':
+        rawNext = stop.conicPosition.value + conicStep;
+        break;
+      case 'ArrowLeft':
+      case 'ArrowDown':
+        rawNext = stop.conicPosition.value - conicStep;
+        break;
+      case 'Home':
+        rawNext = 0;
+        break;
+      case 'End':
+        rawNext = period;
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    const nextVal =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? period
+          : snapConicUnitValue(rawNext, unit, { clamp: true, step: conicStep });
+    if (Object.is(nextVal, stop.conicPosition.value)) {
+      return;
+    }
+    const nextPos = createConicPosition(nextVal, unit);
+    emit('select:stop', stop.id);
+    const gestureId = createGestureId();
+    emit('update:stopPositionValue', stop.id, nextPos, gestureId);
+    emit('commit:stopPositionValue', stop.id, nextPos, gestureId);
+    return;
+  }
+
+  const step = event.shiftKey ? 5 : 1;
   let nextPercent: number | null = null;
   switch (event.key) {
     case 'ArrowRight':
@@ -463,7 +707,16 @@ onBeforeUnmount(() => {
     const finished = activeDrag;
     activeDrag = null;
     if (finished.hasLiveUpdate) {
-      emit('commit:stopPosition', finished.stopId, finished.lastValue, finished.gestureId);
+      if (finished.conicUnit !== null && finished.lastConicPosition !== null) {
+        emit(
+          'commit:stopPositionValue',
+          finished.stopId,
+          finished.lastConicPosition,
+          finished.gestureId,
+        );
+      } else {
+        emit('commit:stopPosition', finished.stopId, finished.lastValue, finished.gestureId);
+      }
     }
   }
 });
@@ -477,7 +730,7 @@ onBeforeUnmount(() => {
         <span
           v-if="repeatingSpanLabel"
           class="stop-track__period-badge"
-          :class="{ 'stop-track__period-badge--warn': repeatingPeriod?.isDegenerate }"
+          :class="{ 'stop-track__period-badge--warn': isRepeatingBadgeWarn }"
           data-testid="track-repeating-period-label"
         >
           {{ repeatingSpanLabel }}
@@ -510,7 +763,7 @@ onBeforeUnmount(() => {
         <div
           class="stop-track__fill"
           :class="{
-            'stop-track__fill--fallback': horizontalTrackCss === null && hasNonPercentStop,
+            'stop-track__fill--fallback': showFallbackFill,
           }"
           :style="trackFillStyle"
           data-testid="stop-track-fill"
@@ -536,7 +789,7 @@ onBeforeUnmount(() => {
           :aria-valuemin="0"
           :aria-valuemax="100"
           :aria-valuenow="Math.round(handle.percent)"
-          :aria-valuetext="`${Math.round(handle.percent)}%`"
+          :aria-valuetext="handle.valueText"
           :data-selected="handle.isSelected ? 'true' : 'false'"
           :data-testid="`track-stop-handle-${handle.id}`"
           @pointerdown="handleStopPointerDown(handle, $event)"
@@ -556,14 +809,52 @@ onBeforeUnmount(() => {
         <span>100%</span>
       </div>
 
+      <div
+        v-if="outOfRangeTrackStops.length > 0"
+        class="stop-track__out-of-range"
+        data-testid="stop-track-out-of-range"
+      >
+        <span class="stop-track__out-of-range-label">
+          範囲外 Stop（位置編集は Stop 一覧のみ）:
+        </span>
+        <div class="stop-track__out-of-range-chips">
+          <button
+            v-for="item in outOfRangeTrackStops"
+            :key="item.id"
+            type="button"
+            class="stop-track__out-chip"
+            :class="{ 'stop-track__out-chip--selected': item.isSelected }"
+            :data-side="item.side"
+            :data-testid="`track-out-of-range-stop-${item.id}`"
+            @click="emit('select:stop', item.id)"
+          >
+            <span class="stop-track__out-swatch checkerboard-bg" aria-hidden="true">
+              <span
+                class="stop-track__out-swatch-fill"
+                :style="{ backgroundColor: item.cssColor }"
+              />
+            </span>
+            <span>{{ item.side === 'below' ? '< 0%' : '> 100%' }}</span>
+            <span class="stop-track__out-val">{{ item.displayText }}</span>
+          </button>
+        </div>
+      </div>
+
       <p
-        v-if="horizontalTrackCss === null && hasNonPercentStop"
+        v-if="kind === 'conic' && hasOmittedStopPosition"
+        class="stop-track__fallback-note"
+        data-testid="stop-track-omitted-note"
+      >
+        位置省略 (auto) の Stop
+        があるため、元の指定を保持してトラック上のドラッグ対象外にしています。
+      </p>
+
+      <p
+        v-if="resolvedFallbackNote"
         class="stop-track__fallback-note"
         data-testid="stop-track-fallback-note"
       >
-        % 以外の単位を含む Stop
-        があるため、トラック背景の描画を省略しています（プレビュー・一覧・CSS
-        出力では元の単位を保持します）。
+        {{ resolvedFallbackNote }}
       </p>
     </div>
   </section>
@@ -723,6 +1014,68 @@ onBeforeUnmount(() => {
   );
 }
 
+.stop-track__out-of-range {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid rgb(251 191 36 / 0.45);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-subtle);
+}
+
+.stop-track__out-of-range-label {
+  font-size: 0.7rem;
+  color: var(--color-warning);
+  line-height: 1.35;
+}
+
+.stop-track__out-of-range-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+.stop-track__out-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: 1.625rem;
+  padding: 2px var(--space-xs);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg);
+  color: var(--color-text-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.stop-track__out-chip--selected {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+.stop-track__out-swatch {
+  position: relative;
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+}
+
+.stop-track__out-swatch-fill {
+  position: absolute;
+  inset: 0;
+}
+
+.stop-track__out-val {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
 .stop-track__fallback-note {
   margin: 0;
   font-size: 0.7rem;
@@ -738,6 +1091,11 @@ onBeforeUnmount(() => {
   .stop-track__handle {
     width: var(--size-touch-target);
     height: var(--size-touch-target);
+  }
+
+  .stop-track__out-chip {
+    min-height: var(--size-touch-target);
+    padding: 0 var(--space-sm);
   }
 }
 </style>

@@ -6,7 +6,7 @@ test('renders Gradator 2 linear-gradient editor smoke screen', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Gradator 2' })).toBeVisible();
   await expect(page.getByTestId('kind-btn-linear')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('kind-btn-radial')).toBeEnabled();
-  await expect(page.getByTestId('kind-btn-conic')).toBeDisabled();
+  await expect(page.getByTestId('kind-btn-conic')).toBeEnabled();
 
   const cssOutput = page.getByTestId('gradient-css');
   await expect(cssOutput).toHaveText(

@@ -1,7 +1,9 @@
 import {
   angle,
   circleRadialRadiusSize,
+  createColorHint,
   createColorStop,
+  createConicGradient,
   createLinearGradient,
   createRadialGradient,
   ellipseRadialRadiiSize,
@@ -19,6 +21,7 @@ import {
 import { effectScope } from 'vue';
 import { describe, expect, it } from 'vitest';
 import { withColorAlpha } from '../lib/color-adapter.ts';
+import { isConicPositionInRange, TWO_PI } from '../lib/conic-geometry.ts';
 import {
   createDefaultPocGradient,
   isSameGradient,
@@ -937,5 +940,340 @@ describe('useGradientState', () => {
     // Editing only Y axis preserves untouched X axis (`right 20px`) verbatim
     state.setRadialPositionAxisPercent('y', 30, { commit: true });
     expect(state.serializedCss.value).toContain('at right 20px top 30%');
+  });
+
+  it('keeps Linear, Radial, and Conic geometries strictly independent while initializing Conic at from 0deg at 50% 50%', () => {
+    const state = useGradientState();
+    state.selectStop('stop-2');
+    state.setRepeating(true);
+    state.setAngleDegrees(225, { commit: true });
+
+    // Switch Linear -> Radial and customize Radial position & shape
+    expect(state.setKind('radial').ok).toBe(true);
+    state.setRadialShape('circle', { width: 200, height: 200 });
+    state.setRadialPositionAxisPercent('x', 20, { commit: true });
+    state.setRadialPositionAxisPercent('y', 80, { commit: true });
+    expect(state.serializedCss.value).toContain(
+      'repeating-radial-gradient(circle farthest-corner at 20% 80%',
+    );
+
+    // First switch to Conic MUST start explicitly at `from 0deg at 50% 50%` (never inheriting Radial's 20% 80%)
+    expect(state.setKind('conic').ok).toBe(true);
+    expect(state.gradient.value.kind).toBe('conic');
+    expect(state.gradient.value.repeating).toBe(true);
+    expect(state.selectedStopId.value).toBe('stop-2');
+    expect(state.serializedCss.value).toBe(
+      'repeating-conic-gradient(from 0deg at 50% 50%, rgb(56 189 248) 0%, rgb(139 92 246) 100%)',
+    );
+
+    // Customize Conic angle (in turn) and center position
+    state.setConicAngle(angle(0.25, 'turn'), { commit: true });
+    state.setConicPositionAxisPercent('x', 70, { commit: true });
+    state.setConicPositionAxisPercent('y', 30, { commit: true });
+    expect(state.serializedCss.value).toContain('from 0.25turn at 70% 30%');
+
+    // Switch back to Radial -> Radial restores `circle ... at 20% 80%`, unaffected by Conic
+    expect(state.setKind('radial').ok).toBe(true);
+    expect(state.serializedCss.value).toContain(
+      'repeating-radial-gradient(circle farthest-corner at 20% 80%',
+    );
+
+    // Switch back to Linear -> Linear restores `225deg`
+    expect(state.setKind('linear').ok).toBe(true);
+    expect(state.serializedCss.value).toContain('repeating-linear-gradient(225deg,');
+
+    // Switch back to Conic -> Conic restores `from 0.25turn at 70% 30%`
+    expect(state.setKind('conic').ok).toBe(true);
+    expect(state.serializedCss.value).toContain(
+      'repeating-conic-gradient(from 0.25turn at 70% 30%',
+    );
+    expect(state.selectedStopId.value).toBe('stop-2');
+  });
+
+  it('requires explicit confirmation for incompatible kind switches, flushes live edits first, and rejects stale snapshots', () => {
+    const commits: GradientCommitEvent[] = [];
+    const conicWithAngles = createConicGradient({
+      id: 'conic-angles',
+      angle: angle(45, 'deg'),
+      position: gradientPosition(positionValue(percentage(60)), positionValue(percentage(40))),
+      stops: [
+        createColorStop({ id: 'c1', color: srgb(255, 0, 0, 1), position: angle(90, 'deg') }),
+        createColorHint({ id: 'h1', position: angle(0.5, 'turn') }),
+        createColorStop({ id: 'c2', color: srgb(0, 0, 255, 1), position: angle(400, 'grad') }),
+      ],
+    });
+    const state = useGradientState({
+      initialGradient: conicWithAngles,
+      onCommit: (event) => commits.push(event),
+    });
+    state.selectStop('c2');
+
+    // Open a pending live edit BEFORE requesting kind switch -> setKind MUST flush it first
+    const liveRes = state.setConicAngle(angle(60, 'deg'), { commit: false });
+    expect(liveRes.ok).toBe(true);
+    expect(state.hasPendingCommit.value).toBe(true);
+
+    const beforeSwitch = state.gradient.value;
+    const blocked = state.setKind('linear');
+    expect(blocked.ok).toBe(false);
+    expect(state.hasPendingCommit.value).toBe(false); // Live edit was flushed before inspection
+    expect(commits).toHaveLength(1); // Only the flushed conic angle edit committed
+    expect(state.lastOperationError.value).toBeNull();
+    expect(state.gradient.value.kind).toBe('conic');
+    expect(state.selectedStopId.value).toBe('c2');
+    if (blocked.ok || blocked.kindSwitchPrompt === undefined) {
+      throw new Error('Expected kindSwitchPrompt');
+    }
+    expect(blocked.kindSwitchPrompt.expectedGradient).toBe(beforeSwitch);
+    expect(blocked.kindSwitchPrompt.recommendedStrategy).toBe('convert-angle');
+    expect(blocked.kindSwitchPrompt.items).toHaveLength(3);
+
+    // Mutate the model AFTER the confirmation prompt was generated -> stale snapshot MUST be rejected!
+    state.setStopPositionValueAndOrder('c1', angle(180, 'deg'), { commit: true });
+    const commitsBeforeStaleConfirm = state.commitCount.value;
+    const staleConfirm = state.setKind('linear', {
+      incompatibleStopPosition: 'convert-angle',
+      expectedGradient: blocked.kindSwitchPrompt.expectedGradient,
+    });
+    expect(staleConfirm.ok).toBe(false);
+    if (staleConfirm.ok) {
+      throw new Error('Expected stale snapshot to be rejected');
+    }
+    expect(staleConfirm.kindSwitchStale).toBe(true);
+    expect(staleConfirm.kindSwitchPrompt).toBeDefined();
+    expect(staleConfirm.kindSwitchPrompt?.items[0].beforeText).toBe('180deg');
+    expect(staleConfirm.kindSwitchPrompt?.items[0].afterText).toBe('50%');
+    // Unapproved conversion must NOT have executed
+    expect(state.gradient.value.kind).toBe('conic');
+    expect(state.commitCount.value).toBe(commitsBeforeStaleConfirm);
+
+    // Approving with the fresh expectedGradient snapshot succeeds atomically
+    const confirmed = state.setKind('linear', {
+      incompatibleStopPosition: 'convert-angle',
+      expectedGradient: staleConfirm.kindSwitchPrompt!.expectedGradient,
+    });
+    expect(confirmed.ok).toBe(true);
+    expect(state.gradient.value.kind).toBe('linear');
+    expect(state.selectedStopId.value).toBe('c2');
+    expect(state.serializedCss.value).toContain('rgb(255 0 0) 50%, 50%, rgb(0 0 255) 100%');
+    expect(state.commitCount.value).toBe(commitsBeforeStaleConfirm + 1);
+  });
+
+  it('requires confirmation when switching Linear/Radial with Length stops/hints to Conic and preserves state on cancel', () => {
+    const radialPx = createRadialGradient({
+      id: 'rad-px',
+      shape: 'circle',
+      size: circleRadialRadiusSize(length(80, 'px')),
+      position: gradientPosition(positionValue(percentage(35)), positionValue(percentage(65))),
+      stops: [
+        createColorStop({ id: 'r1', color: srgb(255, 0, 0, 1), position: length(10, 'px') }),
+        createColorHint({ id: 'rh1', position: length(40, 'px') }),
+        createColorStop({ id: 'r2', color: srgb(0, 0, 255, 1), position: percentage(100) }),
+      ],
+    });
+    const state = useGradientState({ initialGradient: radialPx });
+    const initialSnapshot = state.gradient.value;
+
+    const blocked = state.setKind('conic');
+    expect(blocked.ok).toBe(false);
+    expect(state.gradient.value).toBe(initialSnapshot);
+    expect(state.commitCount.value).toBe(0);
+    if (blocked.ok || blocked.kindSwitchPrompt === undefined) {
+      throw new Error('Expected drop confirmation prompt');
+    }
+    expect(blocked.kindSwitchPrompt.recommendedStrategy).toBe('drop');
+    expect(blocked.kindSwitchPrompt.items.map((item) => [item.stopId, item.action])).toEqual([
+      ['r1', 'omit-position'],
+      ['rh1', 'remove-hint'],
+    ]);
+
+    const confirmed = state.setKind('conic', {
+      incompatibleStopPosition: 'drop',
+      expectedGradient: blocked.kindSwitchPrompt.expectedGradient,
+    });
+    expect(confirmed.ok).toBe(true);
+    expect(state.gradient.value.kind).toBe('conic');
+    expect(state.hasOmittedStopPosition.value).toBe(true);
+    expect(state.serializedCss.value).toBe(
+      'conic-gradient(from 0deg at 50% 50%, rgb(255 0 0), rgb(0 0 255) 100%)',
+    );
+  });
+
+  it('preserves Conic stop units (including exact 2π rad), handles crossing cancel rollback, out-of-range stops, and temporary horizontalTrackCss', () => {
+    const state = useGradientState();
+    expect(state.setKind('conic').ok).toBe(true);
+
+    // Convert stop-2 (100%) explicitly to rad -> MUST keep exact 2*Math.PI rad and remain in-range
+    expect(state.setStopUnit('stop-2', 'rad').ok).toBe(true);
+    const stop2 = state.colorStops.value.find((s) => s.id === 'stop-2');
+    expect(stop2?.position).toEqual(angle(TWO_PI, 'rad'));
+    expect(isConicPositionInRange(stop2!.position as ReturnType<typeof angle>)).toBe(true);
+    expect(state.hasOutOfRangeConicStop.value).toBe(false);
+    expect(state.serializedCss.value).toContain(`${TWO_PI}rad`);
+
+    // Convert stop-1 (0%) to deg, drag live past stop-2 (360deg) -> reorder, then cancel -> restores both position & order!
+    expect(state.setStopUnit('stop-1', 'deg').ok).toBe(true);
+    state.setStopPositionValueAndOrder('stop-1', angle(180, 'deg'), { commit: true });
+    state.setStopPositionValueAndOrder('stop-2', angle(Math.PI / 2, 'rad'), { commit: true });
+    // Now stop-2 (90deg) is before stop-1 (180deg)
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-2', 'stop-1']);
+
+    const beforeLiveCross = state.gradient.value;
+    const liveCross = state.setStopPositionValueAndOrder('stop-2', angle(1.5 * Math.PI, 'rad'), {
+      commit: false,
+      operationKey: 'stop-position:stop-2',
+    });
+    expect(liveCross.ok).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-1', 'stop-2']);
+    expect(state.cancelPending('stop-position:stop-2')).toBe(true);
+    expect(state.gradient.value).toBe(beforeLiveCross);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-2', 'stop-1']);
+
+    // Out-of-range stop position (-30deg) is allowed in model and reflected in CSS & hasOutOfRangeConicStop
+    expect(
+      state.setStopPositionValueAndOrder('stop-1', angle(-30, 'deg'), { commit: true }).ok,
+    ).toBe(true);
+    expect(state.hasOutOfRangeConicStop.value).toBe(true);
+    expect(state.serializedCss.value).toContain('-30deg');
+
+    // horizontalTrackCss uses a temporary linear model with % stops without mutating the Conic model!
+    expect(state.horizontalTrackCss.value).not.toBeNull();
+    expect(state.horizontalTrackCss.value).toContain('linear-gradient(90deg,');
+    expect(state.horizontalTrackCss.value).not.toContain('-30deg');
+    expect(state.horizontalTrackCss.value).not.toMatch(/\drad\b/);
+    expect(state.horizontalTrackCss.value).toContain('25%');
+    expect(state.serializedCss.value).toContain('conic-gradient(');
+    expect(state.serializedCss.value).toContain('-30deg');
+
+    // Conic center untouched non-% axis preservation & non-finite rejection
+    const conicSpecial = createConicGradient({
+      id: 'conic-special',
+      angle: angle(0.25, 'turn'),
+      position: gradientPosition(
+        horizontalEdgeOffset('right', length(16, 'px')),
+        verticalKeyword('bottom'),
+      ),
+      stops: [
+        createColorStop({ id: 's1', color: srgb(255, 0, 0, 1), position: angle(0, 'turn') }),
+        createColorStop({ id: 's2', color: srgb(0, 0, 255, 1), position: angle(1e308, 'turn') }),
+      ],
+    });
+    const specialState = useGradientState({ initialGradient: conicSpecial });
+    // Overflow turn stop triggers track fallback without breaking conic CSS output
+    expect(specialState.horizontalTrackCss.value).toBeNull();
+    expect(specialState.trackFallbackReason.value).not.toBeNull();
+
+    // Editing Y axis preserves untouched `right 16px`
+    expect(specialState.setConicPositionAxisPercent('y', 25, { commit: true }).ok).toBe(true);
+    expect(specialState.serializedCss.value).toContain('at right 16px top 25%');
+
+    // Non-finite conic angle / position rejected cleanly
+    const beforeInvalid = specialState.gradient.value;
+    expect(specialState.setConicAngle(angle(Number.NaN, 'deg'), { commit: true }).ok).toBe(false);
+    expect(
+      specialState.setConicPositionAxisPercent('x', Number.POSITIVE_INFINITY, { commit: true }).ok,
+    ).toBe(false);
+    expect(specialState.gradient.value).toBe(beforeInvalid);
+
+    // Explicit angle unit conversion (`0.25turn` -> `deg` = `90deg`)
+    expect(specialState.setConicAngleUnit('deg').ok).toBe(true);
+    expect(specialState.serializedCss.value).toContain('from 90deg');
+
+    // Reset conic position -> `at 50% 50%`
+    expect(specialState.resetConicPosition().ok).toBe(true);
+    expect(specialState.serializedCss.value).toContain('at 50% 50%');
+  });
+
+  it('preserves exact floating-point positions, range classification, repeating arc status, and mixed-unit hard-stop reordering across explicit Conic unit conversions', () => {
+    const state = useGradientState();
+    expect(state.setKind('conic').ok).toBe(true);
+    state.setRepeating(true);
+
+    // 1. Tiny positive (0.001%) & near-100% (99.999%) converted to `turn` stay strictly inside (0, 1) and keep repeating active!
+    state.setStopPositionValueAndOrder('stop-1', percentage(0.001), { commit: true });
+    state.setStopPositionValueAndOrder('stop-2', percentage(99.999), { commit: true });
+    expect(state.setStopUnit('stop-1', 'turn').ok).toBe(true);
+    expect(state.setStopUnit('stop-2', 'turn').ok).toBe(true);
+
+    const s1After = state.colorStops.value.find((s) => s.id === 'stop-1')!;
+    const s2After = state.colorStops.value.find((s) => s.id === 'stop-2')!;
+    expect(s1After.position).toEqual(angle(0.00001, 'turn'));
+    expect((s2After.position as ReturnType<typeof angle>).value).toBeCloseTo(0.99999, 15);
+    expect((s2After.position as ReturnType<typeof angle>).value).toBeLessThan(1);
+    expect(state.hasOutOfRangeConicStop.value).toBe(false);
+    expect(state.conicRepeatingPeriod.value?.status).toBe('active');
+    expect(state.validation.value.valid).toBe(true);
+
+    // 2. Out-of-range (-0.001% and 100.001%) converted to `turn` MUST remain out-of-range!
+    state.setStopPositionValueAndOrder('stop-1', percentage(-0.001), { commit: true });
+    state.setStopPositionValueAndOrder('stop-2', percentage(100.001), { commit: true });
+    expect(state.hasOutOfRangeConicStop.value).toBe(true);
+    expect(state.setStopUnit('stop-1', 'turn').ok).toBe(true);
+    expect(state.setStopUnit('stop-2', 'turn').ok).toBe(true);
+    const out1 = state.colorStops.value.find((s) => s.id === 'stop-1')!;
+    const out2 = state.colorStops.value.find((s) => s.id === 'stop-2')!;
+    expect(out1.position).toEqual(angle(-0.00001, 'turn'));
+    expect((out2.position as ReturnType<typeof angle>).value).toBeGreaterThan(1);
+    expect(state.hasOutOfRangeConicStop.value).toBe(true);
+    expect(state.conicRepeatingPeriod.value?.status).toBe('out-of-range');
+
+    // 3. Start angle: 0.001deg / 359.999deg / 360.001deg / -0.001deg converted to `turn` without collapsing
+    state.setConicAngle(angle(0.001, 'deg'), { commit: true });
+    expect(state.setConicAngleUnit('turn').ok).toBe(true);
+    if (state.gradient.value.kind !== 'conic') {
+      throw new Error('Expected conic gradient');
+    }
+    expect(state.gradient.value.angle!.value).toBeCloseTo(0.001 / 360, 15);
+    expect(state.gradient.value.angle!.value).toBeGreaterThan(0);
+
+    state.setConicAngle(angle(359.999, 'deg'), { commit: true });
+    expect(state.setConicAngleUnit('turn').ok).toBe(true);
+    expect(state.gradient.value.angle!.value).toBeCloseTo(359.999 / 360, 15);
+    expect(state.gradient.value.angle!.value).toBeLessThan(1);
+
+    // Pre-existing unnormalized start angles (360.001deg and -0.001deg) also convert without rounding or silent wrapping
+    const overAngleState = useGradientState({
+      initialGradient: createConicGradient({
+        id: 'conic-over-angle',
+        angle: angle(360.001, 'deg'),
+        stops: [
+          createColorStop({ id: 'a1', color: srgb(255, 0, 0, 1), position: percentage(0) }),
+          createColorStop({ id: 'a2', color: srgb(0, 0, 255, 1), position: percentage(100) }),
+        ],
+      }),
+    });
+    expect(overAngleState.setConicAngleUnit('turn').ok).toBe(true);
+    if (overAngleState.gradient.value.kind !== 'conic') {
+      throw new Error('Expected conic gradient');
+    }
+    expect(overAngleState.gradient.value.angle!.value).toBeCloseTo(360.001 / 360, 15);
+    expect(overAngleState.gradient.value.angle!.value).toBeGreaterThan(1);
+
+    const negAngleState = useGradientState({
+      initialGradient: createConicGradient({
+        id: 'conic-neg-angle',
+        angle: angle(-0.001, 'deg'),
+        stops: [
+          createColorStop({ id: 'b1', color: srgb(255, 0, 0, 1), position: percentage(0) }),
+          createColorStop({ id: 'b2', color: srgb(0, 0, 255, 1), position: percentage(100) }),
+        ],
+      }),
+    });
+    expect(negAngleState.setConicAngleUnit('turn').ok).toBe(true);
+    if (negAngleState.gradient.value.kind !== 'conic') {
+      throw new Error('Expected conic gradient');
+    }
+    expect(negAngleState.gradient.value.angle!.value).toBeCloseTo(-0.001 / 360, 15);
+    expect(negAngleState.gradient.value.angle!.value).toBeLessThan(0);
+
+    // 4. Mixed-unit hard stop (`10deg` duplicated and converted to `turn`): stays reorderable!
+    state.setStopPositionValueAndOrder('stop-1', angle(10, 'deg'), { commit: true });
+    state.setStopPositionValueAndOrder('stop-2', percentage(100), { commit: true });
+    expect(state.duplicateColorStop('stop-1').ok).toBe(true);
+    const dupId = state.colorStops.value[1].id;
+    expect(state.setStopUnit(dupId, 'turn').ok).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual(['stop-1', dupId, 'stop-2']);
+    expect(state.reorderStop('stop-1', 'next').ok).toBe(true);
+    expect(state.colorStops.value.map((s) => s.id)).toEqual([dupId, 'stop-1', 'stop-2']);
   });
 });
