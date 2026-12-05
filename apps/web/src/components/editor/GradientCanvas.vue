@@ -249,7 +249,7 @@ const previewFillStyle = computed(() => ({
   }
 
   .gradient-canvas__stage {
-    height: 280px;
+    height: 316px;
   }
 }
 

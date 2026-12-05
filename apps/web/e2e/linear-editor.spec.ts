@@ -12,12 +12,12 @@ test.describe('Gradator 2 linear-gradient editor MVP', () => {
       'background-image: linear-gradient(135deg, rgb(56 189 248) 0%, rgb(139 92 246) 100%);';
     await expect(cssOutput).toHaveText(initialCss);
 
-    // Header GitHub link exists and Radial/Conic are disabled
+    // Header GitHub link exists and Linear/Radial/Conic buttons are enabled
     const githubLink = page.getByRole('link', { name: /GitHub/ });
     await expect(githubLink).toHaveAttribute('href', 'https://github.com/mtsgi/gradator2');
     await expect(page.getByTestId('kind-btn-linear')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('kind-btn-radial')).toBeEnabled();
-    await expect(page.getByTestId('kind-btn-conic')).toBeDisabled();
+    await expect(page.getByTestId('kind-btn-conic')).toBeEnabled();
 
     // Default aspect ratio is 1:1 (square preview) and guide is initially visible
     await expect(page.getByTestId('canvas-ratio-1:1')).toHaveAttribute('aria-pressed', 'true');
@@ -1601,9 +1601,9 @@ test.describe('Mobile full-width 4-tab layout, responsive breakpoints, and Lucid
       await expect(control.locator('svg.lucide')).toHaveAttribute('aria-hidden', 'true');
     }
 
-    // Radial is enabled while Conic remains disabled and non-interactive
+    // Radial and Conic are enabled and interactive
     await expect(page.getByTestId('kind-btn-radial')).toBeEnabled();
-    await expect(page.getByTestId('kind-btn-conic')).toBeDisabled();
+    await expect(page.getByTestId('kind-btn-conic')).toBeEnabled();
 
     // Guide toggle swaps icon cleanly while keeping accessible label and state
     const guideToggle = page.getByTestId('canvas-guide-toggle');

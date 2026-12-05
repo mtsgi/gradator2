@@ -41,15 +41,13 @@ const emit = defineEmits<{
       </button>
       <button
         type="button"
-        class="editor-toolbar__kind-btn editor-toolbar__kind-btn--upcoming"
-        disabled
-        aria-label="Conic（準備中）"
-        title="Conic グラデーション編集は準備中です"
+        class="editor-toolbar__kind-btn"
+        :aria-pressed="activeKind === 'conic'"
         data-testid="kind-btn-conic"
+        @click="emit('select:kind', 'conic')"
       >
         <ChartPie :size="16" class="ui-icon" aria-hidden="true" />
         <span>Conic</span>
-        <span class="editor-toolbar__badge" aria-hidden="true">準備中</span>
       </button>
     </div>
 

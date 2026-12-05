@@ -681,14 +681,6 @@ test.describe('Mobile Radial real CDP touch drag, crossing, cancel, multi-touch,
 
     // 4. Real CDP touch Stop crossing on Radial Canvas (stop-1 0% crosses stop-3 50% to ~80%)
     await page.getByTestId('track-add-stop').tap();
-    const s1Box = await page.getByTestId('canvas-stop-handle-stop-1').boundingBox();
-    const s2Box = await page.getByTestId('canvas-stop-handle-stop-2').boundingBox();
-    if (!s1Box || !s2Box) {
-      throw new Error('Expected stop-1 and stop-2 boxes');
-    }
-    const s1x = s1Box.x + s1Box.width / 2;
-    const s1y = s1Box.y + s1Box.height / 2;
-    const s2x = s2Box.x + s2Box.width / 2;
     await page.evaluate(
       () =>
         new Promise<void>((resolve) => {
@@ -703,6 +695,14 @@ test.describe('Mobile Radial real CDP touch drag, crossing, cancel, multi-touch,
           });
         }),
     );
+    const s1Box = await page.getByTestId('canvas-stop-handle-stop-1').boundingBox();
+    const s2Box = await page.getByTestId('canvas-stop-handle-stop-2').boundingBox();
+    if (!s1Box || !s2Box) {
+      throw new Error('Expected stop-1 and stop-2 boxes');
+    }
+    const s1x = s1Box.x + s1Box.width / 2;
+    const s1y = s1Box.y + s1Box.height / 2;
+    const s2x = s2Box.x + s2Box.width / 2;
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchStart',
       touchPoints: [{ x: s1x, y: s1y, id: 44, radiusX: 10, radiusY: 10 }],

@@ -159,6 +159,18 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
       'background-image',
       /radial-gradient\(/,
     );
+
+    // Switch to Conic on production subpath build and verify serialized CSS + real CSS preview
+    await page.getByTestId('kind-btn-conic').click();
+    await expect(page.getByTestId('kind-btn-conic')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('conic-canvas-guide')).toBeVisible();
+    await expect(cssOutput).toHaveText(
+      'background-image: conic-gradient(from 0deg at 50% 50%, rgb(56 189 248) 0%, rgb(56 189 248) 50%, rgb(139 92 246) 100%);',
+    );
+    await expect(page.getByTestId('gradient-preview')).toHaveCSS(
+      'background-image',
+      /conic-gradient\(/,
+    );
   });
 
   test('ignores ?harness=ui-foundation in production and renders the normal editor', async ({

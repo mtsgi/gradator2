@@ -1,14 +1,18 @@
 import {
   addStop,
   angle,
+  createColorHint,
   createColorStop,
   createLinearGradient,
   duplicateStop,
   gradientPosition,
   hsl,
+  isAnglePercentage,
   isCircleRadialRadiusSize,
+  isColorHint,
   isColorStop,
   isEllipseRadialRadiiSize,
+  isLengthPercentage,
   isRadialExtentSize,
   linearAngleDirection,
   moveStop,
@@ -22,6 +26,7 @@ import {
   updateStop,
   validateGradient,
   type Angle,
+  type AngleUnit,
   type CircleRadialSize,
   type Color,
   type ColorStop,
@@ -37,6 +42,7 @@ import {
   type Length,
   type LengthPercentage,
   type LinearDirection,
+  type LinearGradientStop,
   type RadialExtent,
   type RadialShape,
   type RadialSize,
@@ -48,6 +54,18 @@ import { formatGradientFunctionName, serializeDeclaration, serializeGradient } f
 import { computed, getCurrentScope, onScopeDispose, readonly, ref, shallowRef } from 'vue';
 import { isSameColorValue, normalizeHue, normalizeZero } from '../lib/color-adapter.ts';
 import {
+  computeConicRepeatingPeriodInfo,
+  conicPositionToPercent,
+  convertConicAngleUnit,
+  convertConicPositionUnit,
+  inspectKindSwitchCompatibility,
+  isConicPositionInRange,
+  wrapAngleInUnit,
+  type ConicRepeatingPeriodInfo,
+  type ConicStopUnit,
+  type KindSwitchCompatibilityPlan,
+} from '../lib/conic-geometry.ts';
+import {
   convertCustomRadialSizeForShape,
   isFiniteGradientPosition,
   isFiniteRadialSize,
@@ -58,6 +76,7 @@ import {
   canReorderStopWithNeighbor,
   computeRepeatingPeriodInfo,
   computeReorderedStopIndex,
+  getStopRelativePercent,
   planStopAdditionAtPercent,
   planStopAdditionNearSelected,
   resolveNextSelectedStopIdAfterRemove,
@@ -132,6 +151,20 @@ export type RadialFallbackPrompt =
       readonly replacementSize: RadialSize;
     };
 
+export interface SetKindOptions {
+  readonly incompatibleStopPosition?: 'error' | 'convert-angle' | 'drop';
+  /**
+   * Snapshot inspected when opening a confirmation dialog. If the live gradient
+   * structurally differs at confirmation time, `setKind` rejects the switch
+   * without applying unapproved conversions/deletions and returns a fresh plan.
+   */
+  readonly expectedGradient?: Gradient;
+}
+
+export interface KindSwitchConfirmationPrompt extends KindSwitchCompatibilityPlan {
+  readonly isStaleReconfirm?: boolean;
+}
+
 export interface GradientStateOperationSuccess extends GradientOperationSuccess<Gradient> {
   readonly transactionId?: number;
   readonly stopId?: string;
@@ -143,6 +176,8 @@ export interface GradientStateOperationFailure extends GradientOperationFailure 
   readonly fallbackReason?: RadialGeometryFailureReason;
   readonly fallbackUnsupportedUnits?: readonly string[];
   readonly fallbackReplacementSize?: RadialSize;
+  readonly kindSwitchPrompt?: KindSwitchCompatibilityPlan;
+  readonly kindSwitchStale?: boolean;
 }
 
 export type GradientStateOperationResult =
@@ -341,6 +376,11 @@ export interface SavedRadialGeometry {
   readonly position?: GradientPosition;
 }
 
+export interface SavedConicGeometry {
+  readonly angle?: Angle;
+  readonly position?: GradientPosition;
+}
+
 export interface PreviewSize2D {
   readonly width: number;
   readonly height: number;
@@ -358,6 +398,20 @@ export function createDefaultRadialGeometry(): {
   return {
     shape: 'ellipse',
     size: radialExtentSize('farthest-corner'),
+    position: gradientPosition(positionValue(percentage(50)), positionValue(percentage(50))),
+  };
+}
+
+/**
+ * Creates the explicit default Conic geometry (`from 0deg at 50% 50%`)
+ * used the first time a session switches to `conic`.
+ */
+export function createDefaultConicGeometry(): {
+  readonly angle: Angle;
+  readonly position: GradientPosition;
+} {
+  return {
+    angle: angle(0, 'deg'),
     position: gradientPosition(positionValue(percentage(50)), positionValue(percentage(50))),
   };
 }
@@ -483,14 +537,17 @@ export function useGradientState(options?: UseGradientStateOptions) {
   let nextStopSequence = 1;
   let pendingTransaction: PendingTransaction | null = null;
 
-  // Session-only per-kind geometry memory so switching Linear <-> Radial restores
-  // each kind's last edited geometry while stops, colors, and repeating stay shared.
+  // Session-only per-kind geometry memory so switching Linear <-> Radial <-> Conic
+  // restores each kind's last edited geometry independently while stops, colors,
+  // and repeating stay shared.
   let savedLinearDirection: LinearDirection | undefined =
     initial.kind === 'linear' ? initial.direction : linearAngleDirection(angle(135, 'deg'));
   let savedRadialGeometry: SavedRadialGeometry | null =
     initial.kind === 'radial'
       ? { shape: initial.shape, size: initial.size, position: initial.position }
       : null;
+  let savedConicGeometry: SavedConicGeometry | null =
+    initial.kind === 'conic' ? { angle: initial.angle, position: initial.position } : null;
 
   function allocateStopId(stops: readonly GradientStop[]): string {
     const existingIds = new Set(stops.map((stop) => stop.id));
@@ -511,42 +568,158 @@ export function useGradientState(options?: UseGradientStateOptions) {
   );
   const colorStops = computed<readonly ColorStop[]>(() => extractColorStops(gradient.value.stops));
   const canRemoveStop = computed(() => colorStops.value.length > 2);
-  const repeatingPeriod = computed<RepeatingPeriodInfo | null>(() =>
-    computeRepeatingPeriodInfo(colorStops.value),
+  const conicRepeatingPeriod = computed<ConicRepeatingPeriodInfo | null>(() =>
+    gradient.value.kind === 'conic' ? computeConicRepeatingPeriodInfo(gradient.value.stops) : null,
   );
+  const repeatingPeriod = computed<RepeatingPeriodInfo | null>(() => {
+    if (gradient.value.kind === 'conic') {
+      const info = conicRepeatingPeriod.value;
+      if (
+        info !== null &&
+        (info.status === 'active' || info.status === 'full' || info.status === 'degenerate') &&
+        info.startPercent !== null &&
+        info.endPercent !== null &&
+        info.spanPercent !== null
+      ) {
+        return {
+          startPercent: info.startPercent,
+          endPercent: info.endPercent,
+          spanPercent: info.spanPercent,
+          isDegenerate: info.isDegenerate,
+        };
+      }
+      return null;
+    }
+    return computeRepeatingPeriodInfo(colorStops.value);
+  });
   const hasNonPercentStop = computed<boolean>(() =>
     gradient.value.stops.some((stop) => stop.position !== undefined && stop.position.unit !== '%'),
+  );
+  const hasOutOfRangeConicStop = computed<boolean>(
+    () =>
+      gradient.value.kind === 'conic' &&
+      colorStops.value.some(
+        (stop) =>
+          stop.position !== undefined &&
+          isAnglePercentage(stop.position) &&
+          !isConicPositionInRange(stop.position),
+      ),
+  );
+  const hasOmittedStopPosition = computed<boolean>(() =>
+    colorStops.value.some((stop) => stop.position === undefined),
   );
 
   /**
    * Horizontal (`90deg`) CSS rendering for the Stop editing track, generated
    * through `@gradator/css`'s real Serializer while preserving `repeating` and
-   * all stops verbatim.
+   * never mutating the underlying Gradient model or output CSS.
    *
-   * For `radial`, only synthesizes the horizontal track when no stop specifies
-   * a non-`%` unit (`<length>`), because radial length stops are measured along
-   * the radial ray rather than the StopTrack's DOM width.
+   * - `linear`: preserves all stops verbatim.
+   * - `radial`: suppresses track rendering when any stop specifies a `<length>`
+   *   unit (measured along the radial ray rather than DOM width).
+   * - `conic`: builds a temporary linear display model converting `<angle>` stop
+   *   and hint positions to `%` (`1turn = 100%`) solely for track visualization;
+   *   if any conversion overflows or fails serialization, falls back cleanly.
    */
-  const horizontalTrackCss = computed<string | null>(() => {
+  const horizontalTrackDisplay = computed<{
+    readonly css: string | null;
+    readonly fallbackReason: string | null;
+  }>(() => {
     const current = gradient.value;
-    if (current.kind !== 'linear' && current.kind !== 'radial') {
-      return null;
+    if (current.kind === 'linear') {
+      const horizontalLinear = createLinearGradient({
+        id: current.id,
+        repeating: current.repeating,
+        direction: linearAngleDirection(angle(90, 'deg')),
+        stops: current.stops,
+      });
+      const serialized = serializeGradient(horizontalLinear);
+      return serialized.ok
+        ? { css: serialized.css, fallbackReason: null }
+        : {
+            css: null,
+            fallbackReason:
+              '現在の Stop 構成ではトラック背景を生成できないため描画を省略しています（プレビュー・一覧・CSS 出力は維持されます）。',
+          };
     }
-    if (
-      current.kind === 'radial' &&
-      current.stops.some((stop) => stop.position !== undefined && stop.position.unit !== '%')
-    ) {
-      return null;
+
+    if (current.kind === 'radial') {
+      if (current.stops.some((stop) => stop.position !== undefined && stop.position.unit !== '%')) {
+        return {
+          css: null,
+          fallbackReason:
+            '% 以外の単位を含む Stop があるため、トラック背景の描画を省略しています（プレビュー・一覧・CSS 出力では元の単位を保持します）。',
+        };
+      }
+      const horizontalLinear = createLinearGradient({
+        id: current.id,
+        repeating: current.repeating,
+        direction: linearAngleDirection(angle(90, 'deg')),
+        stops: current.stops,
+      });
+      const serialized = serializeGradient(horizontalLinear);
+      return serialized.ok
+        ? { css: serialized.css, fallbackReason: null }
+        : {
+            css: null,
+            fallbackReason:
+              '現在の Stop 構成ではトラック背景を生成できないため描画を省略しています（プレビュー・一覧・CSS 出力は維持されます）。',
+          };
     }
-    const horizontalLinear = createLinearGradient({
+
+    // Conic temporary display model: map angle positions to % without mutating `current`
+    const displayStops: LinearGradientStop[] = [];
+    for (const stop of current.stops) {
+      if (stop.position === undefined) {
+        if (isColorStop(stop)) {
+          displayStops.push(createColorStop({ id: stop.id, color: stop.color }));
+        }
+        continue;
+      }
+      if (!isAnglePercentage(stop.position)) {
+        return {
+          css: null,
+          fallbackReason:
+            'トラック表示用に換算できない位置単位を含むため、トラック背景の描画を省略しています（プレビュー・一覧・CSS 出力では元の値を保持します）。',
+        };
+      }
+      const pct = conicPositionToPercent(stop.position);
+      if (pct === null) {
+        return {
+          css: null,
+          fallbackReason:
+            '角度位置が数値範囲外で % へ換算できないため、トラック背景の描画を省略しています（一覧・CSS 出力は継続利用できます）。',
+        };
+      }
+      if (isColorHint(stop)) {
+        displayStops.push(createColorHint({ id: stop.id, position: percentage(pct) }));
+      } else {
+        displayStops.push(
+          createColorStop({ id: stop.id, color: stop.color, position: percentage(pct) }),
+        );
+      }
+    }
+
+    const tempLinear = createLinearGradient({
       id: current.id,
       repeating: current.repeating,
       direction: linearAngleDirection(angle(90, 'deg')),
-      stops: current.stops,
+      stops: displayStops,
     });
-    const serialized = serializeGradient(horizontalLinear);
-    return serialized.ok ? serialized.css : null;
+    const serialized = serializeGradient(tempLinear);
+    return serialized.ok
+      ? { css: serialized.css, fallbackReason: null }
+      : {
+          css: null,
+          fallbackReason:
+            '現在の Stop 構成ではトラック背景を正確に生成できないため描画を省略しています（一覧・CSS 出力は継続利用できます）。',
+        };
   });
+
+  const horizontalTrackCss = computed<string | null>(() => horizontalTrackDisplay.value.css);
+  const trackFallbackReason = computed<string | null>(
+    () => horizontalTrackDisplay.value.fallbackReason,
+  );
 
   const selectedStop = computed<ColorStop | null>(() => {
     const stops = colorStops.value;
@@ -682,11 +855,12 @@ export function useGradientState(options?: UseGradientStateOptions) {
     const current = gradient.value;
     const result = operation(current);
     if (!result.ok) {
-      // Confirmation-required fallback gates are surfaced via dedicated Inspector
-      // prompts rather than recording a persistent fatal error alert.
+      // Confirmation-required fallback / kind-switch gates are surfaced via
+      // dedicated prompts rather than recording a persistent fatal error alert.
       if (
         result.conversionKind !== 'fallback-extent' &&
-        result.conversionKind !== 'fallback-replace'
+        result.conversionKind !== 'fallback-replace' &&
+        result.kindSwitchPrompt === undefined
       ) {
         lastOperationError.value = result.error;
       }
@@ -733,20 +907,60 @@ export function useGradientState(options?: UseGradientStateOptions) {
         };
   }
 
-  function setKind(kind: GradientKind): GradientStateOperationResult {
+  function setKind(kind: GradientKind, kindOptions?: SetKindOptions): GradientStateOperationResult {
     return applyOperation(
       (current) => {
         if (current.kind === kind) {
           return { ok: true, gradient: current };
         }
 
+        // Snapshot consistency gate: if the model changed between prompt creation
+        // and user confirmation, NEVER apply unapproved conversions/deletions.
+        if (
+          kindOptions?.expectedGradient !== undefined &&
+          !isSameGradient(current, kindOptions.expectedGradient)
+        ) {
+          const freshPlan = inspectKindSwitchCompatibility(current, kind);
+          return {
+            ok: false,
+            error: {
+              code: 'INCOMPATIBLE_STOP_POSITION',
+              message: 'モデルが変更されたため、種別切替の影響を再確認する必要があります。',
+            },
+            kindSwitchPrompt: freshPlan,
+            kindSwitchStale: true,
+          };
+        }
+
+        const plan = inspectKindSwitchCompatibility(current, kind);
+        const requestedStrategy = kindOptions?.incompatibleStopPosition ?? 'error';
+
+        if (!plan.compatible && requestedStrategy === 'error') {
+          return {
+            ok: false,
+            error: {
+              code: 'INCOMPATIBLE_STOP_POSITION',
+              message: plan.summary,
+            },
+            kindSwitchPrompt: plan,
+          };
+        }
+
         const result =
           kind === 'conic'
-            ? setGradientKind(current, 'conic', { incompatibleStopPosition: 'drop' })
+            ? (() => {
+                const targetConic = savedConicGeometry ?? createDefaultConicGeometry();
+                const conicStrategy = requestedStrategy === 'drop' ? 'drop' : 'error';
+                return setGradientKind(current, 'conic', {
+                  angle: targetConic.angle,
+                  position: targetConic.position,
+                  incompatibleStopPosition: conicStrategy,
+                });
+              })()
             : kind === 'linear'
               ? setGradientKind(current, 'linear', {
                   direction: savedLinearDirection,
-                  incompatibleStopPosition: 'convert-angle',
+                  incompatibleStopPosition: requestedStrategy,
                 })
               : (() => {
                   const targetRadial = savedRadialGeometry ?? createDefaultRadialGeometry();
@@ -757,22 +971,46 @@ export function useGradientState(options?: UseGradientStateOptions) {
                       targetRadial.shape,
                       targetRadial.size,
                       targetRadial.position,
-                      'convert-angle',
+                      requestedStrategy,
                     ),
                   );
                 })();
 
-        if (result.ok) {
-          if (current.kind === 'linear') {
-            savedLinearDirection = current.direction;
-          } else if (current.kind === 'radial') {
-            savedRadialGeometry = {
-              shape: current.shape,
-              size: current.size,
-              position: current.position,
-            };
-          }
+        if (!result.ok) {
+          return result;
         }
+
+        // Validate switched gradient before committing or saving prior geometry.
+        // If validation fails (e.g. non-finite overflow or structural error),
+        // preserve the original gradient, selection, and saved geometries intact.
+        const postValidation = validateGradient(result.gradient);
+        if (!postValidation.valid) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message:
+                postValidation.errors[0]?.message ??
+                '種別切替後のグラデーション検証に失敗したため元の状態を維持しました。',
+            },
+          };
+        }
+
+        if (current.kind === 'linear') {
+          savedLinearDirection = current.direction;
+        } else if (current.kind === 'radial') {
+          savedRadialGeometry = {
+            shape: current.shape,
+            size: current.size,
+            position: current.position,
+          };
+        } else if (current.kind === 'conic') {
+          savedConicGeometry = {
+            angle: current.angle,
+            position: current.position,
+          };
+        }
+
         return result;
       },
       { commit: true, operationKey: 'set-kind', reason: `set-kind:${kind}` },
@@ -1059,6 +1297,155 @@ export function useGradientState(options?: UseGradientStateOptions) {
     );
   }
 
+  function setConicAngle(
+    nextAngle: Angle,
+    editOptions?: LiveEditOptions & { readonly wrap?: boolean },
+  ): GradientStateOperationResult {
+    const commit = editOptions?.commit ?? true;
+    const operationKey = editOptions?.operationKey ?? 'conic-angle';
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'conic') {
+          return { ok: true, gradient: current };
+        }
+        if (!Number.isFinite(nextAngle.value)) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message: 'Conic start angle must be a finite number.',
+            },
+          };
+        }
+        const value =
+          editOptions?.wrap === false
+            ? normalizeZero(nextAngle.value)
+            : wrapAngleInUnit(nextAngle.value, nextAngle.unit);
+        return setGradientKind(current, 'conic', {
+          angle: angle(value, nextAngle.unit),
+          position: current.position,
+        });
+      },
+      {
+        commit,
+        operationKey,
+        transactionId: editOptions?.transactionId,
+        gestureId: editOptions?.gestureId,
+        reason: operationKey,
+      },
+    );
+  }
+
+  function setConicAngleUnit(nextUnit: AngleUnit): GradientStateOperationResult {
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'conic') {
+          return { ok: true, gradient: current };
+        }
+        const currentAngle = current.angle ?? angle(0, 'deg');
+        const converted = convertConicAngleUnit(currentAngle, nextUnit);
+        if (converted === null) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message: 'Conic start angle cannot be converted to the requested unit.',
+            },
+          };
+        }
+        return setGradientKind(current, 'conic', {
+          angle: converted,
+          position: current.position,
+        });
+      },
+      { commit: true, operationKey: 'conic-angle-unit', reason: 'conic-angle-unit' },
+    );
+  }
+
+  function setConicPosition(
+    nextPosition: GradientPosition,
+    editOptions?: LiveEditOptions,
+  ): GradientStateOperationResult {
+    const commit = editOptions?.commit ?? true;
+    const operationKey = editOptions?.operationKey ?? 'conic-center';
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'conic') {
+          return { ok: true, gradient: current };
+        }
+        if (!isFiniteGradientPosition(nextPosition)) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message: 'Conic position must contain finite numbers.',
+            },
+          };
+        }
+        return setGradientKind(current, 'conic', {
+          angle: current.angle,
+          position: nextPosition,
+        });
+      },
+      {
+        commit,
+        operationKey,
+        transactionId: editOptions?.transactionId,
+        gestureId: editOptions?.gestureId,
+        reason: operationKey,
+      },
+    );
+  }
+
+  function setConicPositionAxisPercent(
+    axis: 'x' | 'y',
+    percentValue: number,
+    editOptions?: LiveEditOptions,
+  ): GradientStateOperationResult {
+    const commit = editOptions?.commit ?? true;
+    const operationKey = editOptions?.operationKey ?? `conic-center-${axis}`;
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'conic') {
+          return { ok: true, gradient: current };
+        }
+        if (!Number.isFinite(percentValue)) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_GEOMETRY',
+              message: 'Conic position percentage must be a finite number.',
+            },
+          };
+        }
+        const normalized = normalizeZero(percentValue);
+        const nextValue = positionValue(percentage(normalized));
+        const nextPos =
+          axis === 'x'
+            ? gradientPosition(nextValue, current.position?.y ?? positionValue(percentage(50)))
+            : gradientPosition(current.position?.x ?? positionValue(percentage(50)), nextValue);
+        return setGradientKind(current, 'conic', {
+          angle: current.angle,
+          position: nextPos,
+        });
+      },
+      {
+        commit,
+        operationKey,
+        transactionId: editOptions?.transactionId,
+        gestureId: editOptions?.gestureId,
+        reason: operationKey,
+      },
+    );
+  }
+
+  function resetConicPosition(): GradientStateOperationResult {
+    return setConicPosition(
+      gradientPosition(positionValue(percentage(50)), positionValue(percentage(50))),
+      { commit: true, operationKey: 'conic-center-reset' },
+    );
+  }
+
   function setStopColor(
     stopId: string,
     color: Color,
@@ -1096,28 +1483,85 @@ export function useGradientState(options?: UseGradientStateOptions) {
   }
 
   /**
-   * Atomically updates a stop's `%` position and reorders its array index if it
-   * strictly crosses comparable `%` neighbors, using `@gradator/core`'s
-   * `updateStop()` and `moveStop()` within a single `applyOperation()` step.
+   * Atomically updates a stop's position in its native unit (`% / deg / rad /
+   * grad / turn` for Conic; `% / <length>` for Linear / Radial) and reorders
+   * its array index if it strictly crosses comparable neighbors, within a single
+   * `applyOperation()` transaction so cancel restores both position and order.
    */
-  function setStopPositionAndOrder(
+  function setStopPositionValueAndOrder(
     stopId: string,
-    percentValue: number,
+    nextPosition: StopPosition,
     editOptions?: LiveEditOptions,
   ): GradientStateOperationResult {
     const commit = editOptions?.commit ?? true;
-    const normalizedPercent = normalizeZero(percentValue);
     const operationKey = editOptions?.operationKey ?? `stop-position:${stopId}`;
     return applyOperation(
       (current) => {
-        const updated = updateStop(current, stopId, { position: percentage(normalizedPercent) });
+        if (!Number.isFinite(nextPosition.value)) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_STOP_PATCH',
+              message: 'Stop position value must be a finite number.',
+              stopId,
+            },
+          };
+        }
+
+        const normalizedPosition: StopPosition =
+          nextPosition.unit === '%'
+            ? percentage(normalizeZero(nextPosition.value))
+            : ({
+                unit: nextPosition.unit,
+                value: normalizeZero(nextPosition.value),
+              } as StopPosition);
+
+        let updated: GradientStateOperationResult;
+        if (current.kind === 'conic') {
+          if (!isAnglePercentage(normalizedPosition)) {
+            return {
+              ok: false,
+              error: {
+                code: 'INCOMPATIBLE_STOP_POSITION',
+                message: `Stop position unit "${normalizedPosition.unit}" is incompatible with "conic" gradient.`,
+                stopId,
+              },
+            };
+          }
+          updated = updateStop(current, stopId, { position: normalizedPosition });
+        } else {
+          if (!isLengthPercentage(normalizedPosition)) {
+            return {
+              ok: false,
+              error: {
+                code: 'INCOMPATIBLE_STOP_POSITION',
+                message: `Stop position unit "${normalizedPosition.unit}" is incompatible with "${current.kind}" gradient.`,
+                stopId,
+              },
+            };
+          }
+          updated = updateStop(current, stopId, { position: normalizedPosition });
+        }
+
         if (!updated.ok) {
           return updated;
         }
+
+        const updatedStop = updated.gradient.stops.find((stop) => stop.id === stopId);
+        const relativePercent =
+          updatedStop !== undefined
+            ? getStopRelativePercent(updatedStop, updated.gradient.kind)
+            : null;
+        if (relativePercent === null) {
+          return updated;
+        }
+
         const targetIndex = computeReorderedStopIndex(
           updated.gradient.stops,
           stopId,
-          normalizedPercent,
+          relativePercent,
+          updated.gradient.kind,
+          normalizedPosition,
         );
         const currentIndex = updated.gradient.stops.findIndex((stop) => stop.id === stopId);
         if (targetIndex === -1 || targetIndex === currentIndex) {
@@ -1135,6 +1579,62 @@ export function useGradientState(options?: UseGradientStateOptions) {
     );
   }
 
+  /**
+   * Atomically updates a stop's `%` position and reorders its array index if it
+   * strictly crosses comparable neighbors, using `@gradator/core`'s
+   * `updateStop()` and `moveStop()` within a single `applyOperation()` step.
+   */
+  function setStopPositionAndOrder(
+    stopId: string,
+    percentValue: number,
+    editOptions?: LiveEditOptions,
+  ): GradientStateOperationResult {
+    return setStopPositionValueAndOrder(
+      stopId,
+      percentage(normalizeZero(percentValue)),
+      editOptions,
+    );
+  }
+
+  /**
+   * Explicitly converts a Conic stop's position unit (`% / deg / rad / grad / turn`)
+   * while preserving its exact relative angular position.
+   */
+  function setStopUnit(stopId: string, nextUnit: ConicStopUnit): GradientStateOperationResult {
+    return applyOperation(
+      (current) => {
+        if (current.kind !== 'conic') {
+          return { ok: true, gradient: current };
+        }
+        const target = current.stops.find((stop) => stop.id === stopId);
+        if (
+          target === undefined ||
+          target.position === undefined ||
+          !isAnglePercentage(target.position)
+        ) {
+          return { ok: true, gradient: current };
+        }
+        const converted = convertConicPositionUnit(target.position, nextUnit);
+        if (converted === null) {
+          return {
+            ok: false,
+            error: {
+              code: 'INVALID_STOP_PATCH',
+              message: `Stop "${stopId}" position cannot be converted to "${nextUnit}".`,
+              stopId,
+            },
+          };
+        }
+        return updateStop(current, stopId, { position: converted });
+      },
+      {
+        commit: true,
+        operationKey: `stop-unit:${stopId}`,
+        reason: `stop-unit:${stopId}`,
+      },
+    );
+  }
+
   function addColorStopAt(
     percentValue: number,
     addOptions?: { readonly color?: Color },
@@ -1142,7 +1642,12 @@ export function useGradientState(options?: UseGradientStateOptions) {
     let createdStopId: string | undefined;
     const result = applyOperation(
       (current) => {
-        const plan = planStopAdditionAtPercent(current.stops, percentValue, selectedStopId.value);
+        const plan = planStopAdditionAtPercent(
+          current.stops,
+          percentValue,
+          selectedStopId.value,
+          current.kind,
+        );
         const id = allocateStopId(current.stops);
         createdStopId = id;
         const nextStop = createColorStop({
@@ -1170,7 +1675,11 @@ export function useGradientState(options?: UseGradientStateOptions) {
     let createdStopId: string | undefined;
     const result = applyOperation(
       (current) => {
-        const plan = planStopAdditionNearSelected(current.stops, selectedStopId.value);
+        const plan = planStopAdditionNearSelected(
+          current.stops,
+          selectedStopId.value,
+          current.kind,
+        );
         const id = allocateStopId(current.stops);
         createdStopId = id;
         const nextStop = createColorStop({
@@ -1243,7 +1752,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
   function reorderStop(stopId: string, direction: 'prev' | 'next'): GradientStateOperationResult {
     return applyOperation(
       (current) => {
-        if (!canReorderStopWithNeighbor(current.stops, stopId, direction)) {
+        if (!canReorderStopWithNeighbor(current.stops, stopId, direction, current.kind)) {
           return { ok: true, gradient: current };
         }
         const index = current.stops.findIndex((stop) => stop.id === stopId);
@@ -1282,11 +1791,15 @@ export function useGradientState(options?: UseGradientStateOptions) {
     declaration,
     serializedCss,
     horizontalTrackCss,
+    trackFallbackReason,
     functionName,
     colorStops,
     canRemoveStop,
     repeatingPeriod,
+    conicRepeatingPeriod,
     hasNonPercentStop,
+    hasOutOfRangeConicStop,
+    hasOmittedStopPosition,
     selectedStop,
     angleDegrees,
     applyOperation,
@@ -1302,9 +1815,16 @@ export function useGradientState(options?: UseGradientStateOptions) {
     setRadialPosition,
     setRadialPositionAxisPercent,
     resetRadialPosition,
+    setConicAngle,
+    setConicAngleUnit,
+    setConicPosition,
+    setConicPositionAxisPercent,
+    resetConicPosition,
     setStopColor,
     setStopPosition,
     setStopPositionAndOrder,
+    setStopPositionValueAndOrder,
+    setStopUnit,
     addColorStopAt,
     addColorStopNearSelected,
     duplicateColorStop,

@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import type {
+  Angle,
+  AngleUnit,
+  ConicGradient,
   GradientKind,
   RadialExtent,
   RadialGradient,
@@ -13,12 +16,14 @@ import type {
 import UiNumberField from '../ui/UiNumberField.vue';
 import UiSwitch from '../ui/UiSwitch.vue';
 import AngleDial from './AngleDial.vue';
+import ConicInspectorControls from './ConicInspectorControls.vue';
 import RadialInspectorControls from './RadialInspectorControls.vue';
 
 interface GradientInspectorProps {
   kind: GradientKind;
   angleDegrees: number;
   radialGradient: RadialGradient | null;
+  conicGradient?: ConicGradient | null;
   radialFallbackPrompt?: RadialFallbackPrompt | null;
   previewWidth: number;
   previewHeight: number;
@@ -26,6 +31,7 @@ interface GradientInspectorProps {
 }
 
 withDefaults(defineProps<GradientInspectorProps>(), {
+  conicGradient: null,
   radialFallbackPrompt: null,
 });
 
@@ -41,6 +47,13 @@ const emit = defineEmits<{
   'update:radialSize': [size: RadialSize];
   'update:radialPositionAxisPercent': [axis: 'x' | 'y', percent: number];
   'reset:radialPosition': [];
+  'update:conicAngleLive': [nextAngle: Angle, gestureId: number];
+  'commit:conicAngleLive': [nextAngle: Angle, gestureId: number];
+  'cancel:conicAngleLive': [gestureId: number];
+  'update:conicAngleDiscrete': [nextAngle: Angle];
+  'update:conicAngleUnit': [unit: AngleUnit];
+  'update:conicPositionAxisPercent': [axis: 'x' | 'y', percent: number];
+  'reset:conicPosition': [];
   'update:repeating': [repeating: boolean];
 }>();
 </script>
@@ -90,6 +103,22 @@ const emit = defineEmits<{
           (axis, pct) => emit('update:radialPositionAxisPercent', axis, pct)
         "
         @reset:position="emit('reset:radialPosition')"
+      />
+
+      <ConicInspectorControls
+        v-else-if="kind === 'conic' && conicGradient"
+        :gradient="conicGradient"
+        :preview-width="previewWidth"
+        :preview-height="previewHeight"
+        @update:angle-live="(a, gid) => emit('update:conicAngleLive', a, gid)"
+        @commit:angle-live="(a, gid) => emit('commit:conicAngleLive', a, gid)"
+        @cancel:angle-live="(gid) => emit('cancel:conicAngleLive', gid)"
+        @update:angle-discrete="emit('update:conicAngleDiscrete', $event)"
+        @update:angle-unit="emit('update:conicAngleUnit', $event)"
+        @update:position-axis-percent="
+          (axis, pct) => emit('update:conicPositionAxisPercent', axis, pct)
+        "
+        @reset:position="emit('reset:conicPosition')"
       />
 
       <div class="gradient-inspector__repeating">

@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import type {
+  Angle,
+  AnglePercentage,
+  AngleUnit,
   Color,
+  ConicGradient,
   GradientKind,
   GradientPosition,
   RadialExtent,
@@ -11,6 +15,7 @@ import type {
 import { Code2, Layers, Palette, SlidersHorizontal } from '@lucide/vue';
 import { ConfigProvider } from 'reka-ui';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
+import ConicCanvasGuide from './components/editor/ConicCanvasGuide.vue';
 import CssOutputPanel, { type CssOutputMode } from './components/editor/CssOutputPanel.vue';
 import EditorHeader from './components/editor/EditorHeader.vue';
 import EditorToolbar from './components/editor/EditorToolbar.vue';
@@ -23,19 +28,26 @@ import StopTrack from './components/editor/StopTrack.vue';
 import UiColorEditorPanel, {
   type ColorPickerEventMeta,
 } from './components/ui/UiColorEditorPanel.vue';
+import UiDialog from './components/ui/UiDialog.vue';
 import { useGestureTransactions } from './composables/useGestureTransactions.ts';
 import {
+  isSameGradient,
   useGradientState,
+  type KindSwitchConfirmationPrompt,
   type RadialFallbackOptions,
   type RadialFallbackPrompt,
 } from './composables/useGradientState.ts';
 import { formatColorCss } from './lib/color-adapter.ts';
 import {
+  formatStopPositionText,
+  inspectKindSwitchCompatibility,
+  type ConicStopUnit,
+} from './lib/conic-geometry.ts';
+import {
   resolveLinearAngleDegrees,
   type CanvasAspectRatio,
   type Rect2D,
 } from './lib/linear-geometry.ts';
-import { getStopPercent } from './lib/stop-helpers.ts';
 
 type MobileTab = 'gradient' | 'stops' | 'color' | 'css';
 
@@ -50,6 +62,12 @@ const MOBILE_TABS: readonly {
   { id: 'css', label: 'CSS', icon: Code2 },
 ];
 
+const KIND_LABELS: Readonly<Record<GradientKind, string>> = {
+  linear: 'Linear',
+  radial: 'Radial',
+  conic: 'Conic',
+};
+
 const {
   gradient,
   selectedStopId,
@@ -58,10 +76,13 @@ const {
   declaration,
   serializedCss,
   horizontalTrackCss,
+  trackFallbackReason,
   colorStops,
   canRemoveStop,
   repeatingPeriod,
+  conicRepeatingPeriod,
   hasNonPercentStop,
+  hasOmittedStopPosition,
   selectedStop,
   angleDegrees,
   commitPending,
@@ -76,8 +97,15 @@ const {
   setRadialPosition,
   setRadialPositionAxisPercent,
   resetRadialPosition,
+  setConicAngle,
+  setConicAngleUnit,
+  setConicPosition,
+  setConicPositionAxisPercent,
+  resetConicPosition,
   setStopColor,
   setStopPositionAndOrder,
+  setStopPositionValueAndOrder,
+  setStopUnit,
   addColorStopAt,
   addColorStopNearSelected,
   duplicateColorStop,
@@ -99,6 +127,7 @@ const mobileTab = ref<MobileTab>('gradient');
 const isMobileViewport = ref(false);
 const previewRect = ref<Rect2D>({ x: 0, y: 0, width: 0, height: 0 });
 const radialFallbackPrompt = ref<RadialFallbackPrompt | null>(null);
+const kindSwitchPrompt = ref<KindSwitchConfirmationPrompt | null>(null);
 
 const copyStatus = ref<'idle' | 'copied' | 'fallback'>('idle');
 const copyMessage = ref('');
@@ -135,8 +164,17 @@ watch(showGuide, (visible) => {
   }
 });
 
-watch(gradient, () => {
+watch(gradient, (nextGradient) => {
   radialFallbackPrompt.value = null;
+  const activePrompt = kindSwitchPrompt.value;
+  if (activePrompt !== null && !isSameGradient(nextGradient, activePrompt.expectedGradient)) {
+    const freshPlan = inspectKindSwitchCompatibility(nextGradient, activePrompt.targetKind);
+    if (!freshPlan.compatible) {
+      kindSwitchPrompt.value = { ...freshPlan, isStaleReconfirm: true };
+    } else {
+      kindSwitchPrompt.value = null;
+    }
+  }
 });
 
 const effectiveLinearAngle = computed(() => {
@@ -153,6 +191,29 @@ const effectiveLinearAngle = computed(() => {
 const activeRadialGradient = computed<RadialGradient | null>(() =>
   gradient.value.kind === 'radial' ? gradient.value : null,
 );
+
+const activeConicGradient = computed<ConicGradient | null>(() =>
+  gradient.value.kind === 'conic' ? gradient.value : null,
+);
+
+const kindSwitchDialogTitle = computed(() => {
+  const prompt = kindSwitchPrompt.value;
+  if (!prompt) {
+    return '種別切替の確認';
+  }
+  return `${KIND_LABELS[prompt.sourceKind]} → ${KIND_LABELS[prompt.targetKind]} の種別切替確認`;
+});
+
+const kindSwitchConfirmLabel = computed(() => {
+  const prompt = kindSwitchPrompt.value;
+  if (!prompt) {
+    return '確認して切り替える';
+  }
+  if (prompt.recommendedStrategy === 'convert-angle') {
+    return `% に換算して ${KIND_LABELS[prompt.targetKind]} へ切替`;
+  }
+  return `内容を確認して ${KIND_LABELS[prompt.targetKind]} へ切替`;
+});
 
 const activeSerializationResult = computed(() =>
   cssOutputMode.value === 'declaration' ? declaration.value : serialization.value,
@@ -187,11 +248,7 @@ const selectedStopPositionText = computed(() => {
   if (!stop) {
     return '';
   }
-  const pct = getStopPercent(stop);
-  if (pct !== null) {
-    return `${Number(pct.toFixed(2))}%`;
-  }
-  return stop.position ? `${stop.position.value}${stop.position.unit}` : 'auto';
+  return formatStopPositionText(stop.position);
 });
 
 function getStopColorOperationKey(stopId: string, meta: ColorPickerEventMeta): string {
@@ -204,12 +261,54 @@ function handlePreviewRectUpdate(nextRect: Rect2D): void {
 }
 
 function handleSelectKind(kind: GradientKind): void {
-  if (gradient.value.kind === kind || kind === 'conic') {
+  if (gradient.value.kind === kind) {
     return;
   }
   radialFallbackPrompt.value = null;
+  // Flush any pending color or pointer edit BEFORE inspecting compatibility so
+  // the confirmation dialog reflects the exact committed model state.
   colorEditorRef.value?.flushPending();
-  gestureTracker.runDiscrete(() => setKind(kind));
+  const result = gestureTracker.runDiscrete(() => setKind(kind));
+  if (!result.ok && result.kindSwitchPrompt !== undefined) {
+    kindSwitchPrompt.value = result.kindSwitchPrompt;
+    return;
+  }
+  kindSwitchPrompt.value = null;
+}
+
+function handleConfirmKindSwitch(): void {
+  const prompt = kindSwitchPrompt.value;
+  if (!prompt || prompt.recommendedStrategy === null) {
+    kindSwitchPrompt.value = null;
+    return;
+  }
+  colorEditorRef.value?.flushPending();
+  const strategy = prompt.recommendedStrategy;
+  const result = gestureTracker.runDiscrete(() =>
+    setKind(prompt.targetKind, {
+      incompatibleStopPosition: strategy,
+      expectedGradient: prompt.expectedGradient,
+    }),
+  );
+  if (!result.ok && result.kindSwitchStale && result.kindSwitchPrompt !== undefined) {
+    if (!result.kindSwitchPrompt.compatible) {
+      kindSwitchPrompt.value = { ...result.kindSwitchPrompt, isStaleReconfirm: true };
+    } else {
+      kindSwitchPrompt.value = null;
+    }
+    return;
+  }
+  kindSwitchPrompt.value = null;
+}
+
+function handleCancelKindSwitch(): void {
+  kindSwitchPrompt.value = null;
+}
+
+function handleKindSwitchDialogOpenChange(open: boolean): void {
+  if (!open) {
+    kindSwitchPrompt.value = null;
+  }
 }
 
 function handleAngleLiveUpdate(degrees: number, gestureId: number): void {
@@ -330,6 +429,46 @@ function handleRadialRadiusLiveCancel(axis: 'x' | 'y', gestureId: number): void 
   gestureTracker.cancel(`radial-radius-${axis}`, gestureId);
 }
 
+function handleConicCenterLiveUpdate(position: GradientPosition, gestureId: number): void {
+  gestureTracker.runLive(gestureId, 'conic-center', (opts) => setConicPosition(position, opts));
+}
+
+function handleConicCenterLiveCommit(_position: GradientPosition, gestureId: number): void {
+  gestureTracker.commit('conic-center', gestureId);
+}
+
+function handleConicCenterLiveCancel(gestureId: number): void {
+  gestureTracker.cancel('conic-center', gestureId);
+}
+
+function handleConicStartAngleLiveUpdate(nextAngle: Angle, gestureId: number): void {
+  gestureTracker.runLive(gestureId, 'conic-angle', (opts) => setConicAngle(nextAngle, opts));
+}
+
+function handleConicStartAngleLiveCommit(_nextAngle: Angle, gestureId: number): void {
+  gestureTracker.commit('conic-angle', gestureId);
+}
+
+function handleConicStartAngleLiveCancel(gestureId: number): void {
+  gestureTracker.cancel('conic-angle', gestureId);
+}
+
+function handleConicAngleDiscreteUpdate(nextAngle: Angle): void {
+  gestureTracker.runDiscrete(() => setConicAngle(nextAngle, { commit: true }));
+}
+
+function handleConicAngleUnitChange(unit: AngleUnit): void {
+  gestureTracker.runDiscrete(() => setConicAngleUnit(unit));
+}
+
+function handleConicPositionAxisDiscreteUpdate(axis: 'x' | 'y', percent: number): void {
+  gestureTracker.runDiscrete(() => setConicPositionAxisPercent(axis, percent, { commit: true }));
+}
+
+function handleConicPositionReset(): void {
+  gestureTracker.runDiscrete(() => resetConicPosition());
+}
+
 function handleRepeatingChange(repeating: boolean): void {
   gestureTracker.runDiscrete(() => setRepeating(repeating));
 }
@@ -364,6 +503,38 @@ function handleStopPositionLiveCancel(stopId: string, gestureId: number): void {
 
 function handleStopPositionDiscreteUpdate(stopId: string, percent: number): void {
   gestureTracker.runDiscrete(() => setStopPositionAndOrder(stopId, percent, { commit: true }));
+}
+
+function handleStopPositionValueLiveUpdate(
+  stopId: string,
+  position: AnglePercentage,
+  gestureId: number,
+): void {
+  gestureTracker.runLive(gestureId, `stop-position:${stopId}`, (opts) =>
+    setStopPositionValueAndOrder(stopId, position, opts),
+  );
+}
+
+function handleStopPositionValueLiveCommit(
+  stopId: string,
+  _position: AnglePercentage,
+  gestureId: number,
+): void {
+  gestureTracker.commit(`stop-position:${stopId}`, gestureId);
+}
+
+function handleStopPositionValueLiveCancel(stopId: string, gestureId: number): void {
+  gestureTracker.cancel(`stop-position:${stopId}`, gestureId);
+}
+
+function handleStopPositionValueDiscreteUpdate(stopId: string, position: AnglePercentage): void {
+  gestureTracker.runDiscrete(() =>
+    setStopPositionValueAndOrder(stopId, position, { commit: true }),
+  );
+}
+
+function handleStopUnitChange(stopId: string, unit: ConicStopUnit): void {
+  gestureTracker.runDiscrete(() => setStopUnit(stopId, unit));
 }
 
 function handleAddStopAt(percent: number): void {
@@ -556,23 +727,54 @@ async function handleCopyCss(): Promise<void> {
                 @add:stop-at="handleAddStopAt"
                 @remove:stop="handleRemoveStop"
               />
+              <ConicCanvasGuide
+                v-else-if="gradient.kind === 'conic'"
+                :stage-width="stageWidth"
+                :stage-height="stageHeight"
+                :preview-rect="slotPreviewRect"
+                :gradient="gradient"
+                :repeating="gradient.repeating"
+                :conic-repeating-period="conicRepeatingPeriod"
+                :color-stops="colorStops"
+                :selected-stop-id="selectedStop?.id ?? null"
+                :can-remove-stop="canRemoveStop"
+                @update:center="handleConicCenterLiveUpdate"
+                @commit:center="handleConicCenterLiveCommit"
+                @cancel:center="handleConicCenterLiveCancel"
+                @update:start-angle="handleConicStartAngleLiveUpdate"
+                @commit:start-angle="handleConicStartAngleLiveCommit"
+                @cancel:start-angle="handleConicStartAngleLiveCancel"
+                @select:stop="handleSelectStop"
+                @update:stop-position-value="handleStopPositionValueLiveUpdate"
+                @commit:stop-position-value="handleStopPositionValueLiveCommit"
+                @cancel:stop-position-value="handleStopPositionValueLiveCancel"
+                @add:stop-at="handleAddStopAt"
+                @remove:stop="handleRemoveStop"
+              />
             </template>
           </GradientCanvas>
         </div>
 
         <div class="workspace-track">
           <StopTrack
+            :kind="gradient.kind"
             :color-stops="colorStops"
             :selected-stop-id="selectedStop?.id ?? null"
             :horizontal-track-css="horizontalTrackCss"
+            :track-fallback-reason="trackFallbackReason"
             :repeating="gradient.repeating"
             :repeating-period="repeatingPeriod"
+            :conic-repeating-period="conicRepeatingPeriod"
             :can-remove-stop="canRemoveStop"
             :has-non-percent-stop="hasNonPercentStop"
+            :has-omitted-stop-position="hasOmittedStopPosition"
             @select:stop="handleSelectStop"
             @update:stop-position="handleStopPositionLiveUpdate"
             @commit:stop-position="handleStopPositionLiveCommit"
             @cancel:stop-position="handleStopPositionLiveCancel"
+            @update:stop-position-value="handleStopPositionValueLiveUpdate"
+            @commit:stop-position-value="handleStopPositionValueLiveCommit"
+            @cancel:stop-position-value="handleStopPositionValueLiveCancel"
             @add:stop-at="handleAddStopAt"
             @add:stop-near-selected="handleAddStopNearSelected"
             @remove:stop="handleRemoveStop"
@@ -626,6 +828,7 @@ async function handleCopyCss(): Promise<void> {
                 :kind="gradient.kind"
                 :angle-degrees="effectiveLinearAngle"
                 :radial-gradient="activeRadialGradient"
+                :conic-gradient="activeConicGradient"
                 :radial-fallback-prompt="radialFallbackPrompt"
                 :preview-width="previewRect.width"
                 :preview-height="previewRect.height"
@@ -641,6 +844,13 @@ async function handleCopyCss(): Promise<void> {
                 @update:radial-size="handleRadialSizeDiscreteUpdate"
                 @update:radial-position-axis-percent="handleRadialPositionAxisDiscreteUpdate"
                 @reset:radial-position="handleRadialPositionReset"
+                @update:conic-angle-live="handleConicStartAngleLiveUpdate"
+                @commit:conic-angle-live="handleConicStartAngleLiveCommit"
+                @cancel:conic-angle-live="handleConicStartAngleLiveCancel"
+                @update:conic-angle-discrete="handleConicAngleDiscreteUpdate"
+                @update:conic-angle-unit="handleConicAngleUnitChange"
+                @update:conic-position-axis-percent="handleConicPositionAxisDiscreteUpdate"
+                @reset:conic-position="handleConicPositionReset"
                 @update:repeating="handleRepeatingChange"
               />
             </div>
@@ -653,6 +863,7 @@ async function handleCopyCss(): Promise<void> {
               class="inspector-card"
             >
               <StopList
+                :kind="gradient.kind"
                 :all-stops="gradient.stops"
                 :color-stops="colorStops"
                 :selected-stop-id="selectedStop?.id ?? null"
@@ -660,6 +871,8 @@ async function handleCopyCss(): Promise<void> {
                 @select:stop="handleSelectStop"
                 @edit:stop-color="handleEditStopColor"
                 @update:stop-position="handleStopPositionDiscreteUpdate"
+                @update:stop-position-value="handleStopPositionValueDiscreteUpdate"
+                @update:stop-unit="handleStopUnitChange"
                 @add:stop="handleAddStopNearSelected"
                 @duplicate:stop="handleDuplicateStop"
                 @remove:stop="handleRemoveStop"
@@ -726,6 +939,84 @@ async function handleCopyCss(): Promise<void> {
           </p>
         </div>
       </main>
+
+      <UiDialog
+        :open="kindSwitchPrompt !== null"
+        :title="kindSwitchDialogTitle"
+        @update:open="handleKindSwitchDialogOpenChange"
+      >
+        <div
+          v-if="kindSwitchPrompt"
+          class="kind-switch-dialog"
+          data-testid="kind-switch-confirm-dialog"
+        >
+          <p
+            v-if="kindSwitchPrompt.isStaleReconfirm"
+            class="kind-switch-dialog__stale"
+            role="status"
+            data-testid="kind-switch-stale-notice"
+          >
+            確認表示後にグラデーションが更新されたため、最新の変更内容で再確認が必要です。
+          </p>
+          <p class="kind-switch-dialog__summary" data-testid="kind-switch-summary">
+            {{ kindSwitchPrompt.summary }}
+          </p>
+          <ul class="kind-switch-dialog__list" data-testid="kind-switch-impact-list">
+            <li
+              v-for="item in kindSwitchPrompt.items"
+              :key="item.stopId"
+              class="kind-switch-dialog__item"
+              :data-testid="`kind-switch-impact-item-${item.stopId}`"
+            >
+              <span class="kind-switch-dialog__item-label">
+                {{
+                  item.stopKind === 'hint'
+                    ? `Color Hint (${item.stopId})`
+                    : `ストップ ${item.colorStopIndex ?? item.stopIndex + 1}`
+                }}
+              </span>
+              <span class="kind-switch-dialog__item-diff">
+                <code class="kind-switch-dialog__code">{{ item.beforeText }}</code>
+                <span class="kind-switch-dialog__arrow" aria-hidden="true">→</span>
+                <code
+                  class="kind-switch-dialog__code"
+                  :class="{
+                    'kind-switch-dialog__code--danger': item.action === 'remove-hint',
+                    'kind-switch-dialog__code--warn': item.action === 'omit-position',
+                    'kind-switch-dialog__code--convert': item.action === 'convert-to-percent',
+                  }"
+                >
+                  {{ item.afterText }}
+                </code>
+              </span>
+            </li>
+          </ul>
+          <p class="kind-switch-dialog__note">
+            キャンセルすると現在のグラデーション・選択状態・各種別のジオメトリをそのまま保持します。
+          </p>
+        </div>
+
+        <template #footer>
+          <div class="kind-switch-dialog__actions">
+            <button
+              type="button"
+              class="kind-switch-dialog__btn kind-switch-dialog__btn--secondary"
+              data-testid="kind-switch-cancel"
+              @click="handleCancelKindSwitch"
+            >
+              キャンセル
+            </button>
+            <button
+              type="button"
+              class="kind-switch-dialog__btn kind-switch-dialog__btn--primary"
+              data-testid="kind-switch-confirm"
+              @click="handleConfirmKindSwitch"
+            >
+              {{ kindSwitchConfirmLabel }}
+            </button>
+          </div>
+        </template>
+      </UiDialog>
     </div>
   </ConfigProvider>
 </template>
@@ -853,6 +1144,148 @@ async function handleCopyCss(): Promise<void> {
   background-color: var(--color-danger-subtle);
   color: var(--color-danger);
   font-size: var(--text-xs);
+}
+
+.kind-switch-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.kind-switch-dialog__stale {
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-warning);
+  background-color: var(--color-warning-subtle);
+  color: var(--color-warning);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.kind-switch-dialog__summary {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--color-text);
+}
+
+.kind-switch-dialog__list {
+  margin: 0;
+  padding: var(--space-sm);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  max-height: 14rem;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-subtle);
+}
+
+.kind-switch-dialog__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-sm);
+  padding: var(--space-2xs) var(--space-xs);
+  border-radius: var(--radius-xs);
+  background-color: var(--color-surface);
+  font-size: var(--text-xs);
+}
+
+.kind-switch-dialog__item-label {
+  font-weight: 600;
+  color: var(--color-text-subtle);
+}
+
+.kind-switch-dialog__item-diff {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-family: var(--font-mono);
+}
+
+.kind-switch-dialog__code {
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-surface-elevated);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.kind-switch-dialog__code--convert {
+  background-color: var(--color-accent-subtle);
+  color: var(--color-accent-hover);
+}
+
+.kind-switch-dialog__code--warn {
+  background-color: var(--color-warning-subtle);
+  color: var(--color-warning);
+}
+
+.kind-switch-dialog__code--danger {
+  background-color: var(--color-danger-subtle);
+  color: var(--color-danger);
+}
+
+.kind-switch-dialog__arrow {
+  color: var(--color-text-muted);
+}
+
+.kind-switch-dialog__note {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.kind-switch-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  width: 100%;
+}
+
+.kind-switch-dialog__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--size-touch-target);
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--easing-standard),
+    border-color var(--duration-fast) var(--easing-standard),
+    color var(--duration-fast) var(--easing-standard);
+}
+
+.kind-switch-dialog__btn--secondary {
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-elevated);
+  color: var(--color-text);
+}
+
+.kind-switch-dialog__btn--secondary:hover {
+  background-color: var(--color-surface-hover);
+}
+
+.kind-switch-dialog__btn--primary {
+  border: 1px solid var(--color-accent);
+  background-color: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+
+.kind-switch-dialog__btn--primary:hover {
+  background-color: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
 }
 
 /* Tablet / intermediate width (640px - 1099px): vertical + 2-column inspector */

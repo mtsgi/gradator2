@@ -26,6 +26,8 @@ interface UiSelectProps {
   disabled?: boolean;
   id?: string;
   ariaLabel?: string;
+  compact?: boolean;
+  triggerTestId?: string;
 }
 
 withDefaults(defineProps<UiSelectProps>(), {
@@ -33,6 +35,8 @@ withDefaults(defineProps<UiSelectProps>(), {
   disabled: false,
   id: undefined,
   ariaLabel: undefined,
+  compact: false,
+  triggerTestId: undefined,
 });
 
 const emit = defineEmits<{
@@ -48,10 +52,16 @@ function handleUpdate(value: unknown): void {
 
 <template>
   <SelectRoot :model-value="modelValue" :disabled="disabled" @update:model-value="handleUpdate">
-    <SelectTrigger :id="id" class="ui-select__trigger" :aria-label="ariaLabel">
+    <SelectTrigger
+      :id="id"
+      class="ui-select__trigger"
+      :class="{ 'ui-select__trigger--compact': compact }"
+      :aria-label="ariaLabel"
+      :data-testid="triggerTestId"
+    >
       <SelectValue :placeholder="placeholder" />
       <SelectIcon class="ui-select__icon" aria-hidden="true">
-        <ChevronDown :size="16" class="ui-icon" aria-hidden="true" />
+        <ChevronDown :size="compact ? 14 : 16" class="ui-icon" aria-hidden="true" />
       </SelectIcon>
     </SelectTrigger>
 
@@ -101,6 +111,14 @@ function handleUpdate(value: unknown): void {
     border-color var(--duration-fast) var(--easing-standard);
 }
 
+.ui-select__trigger--compact {
+  min-height: var(--size-control-sm);
+  gap: var(--space-2xs);
+  padding: var(--space-2xs) var(--space-xs);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
 .ui-select__trigger:hover:not([data-disabled]) {
   background-color: var(--color-surface-elevated);
   border-color: var(--color-border-strong);
@@ -115,6 +133,12 @@ function handleUpdate(value: unknown): void {
   display: inline-flex;
   align-items: center;
   color: var(--color-text-muted);
+}
+
+@media (pointer: coarse) {
+  .ui-select__trigger--compact {
+    min-height: var(--size-touch-target);
+  }
 }
 </style>
 
