@@ -92,7 +92,7 @@ GitHub Pages の初期設定（`Settings > Pages > Source: GitHub Actions`）、
 
 ## 開発状況
 
-`@gradator/core`・`@gradator/css`（Serializer）および `apps/web` の `linear-gradient` / `radial-gradient` / `conic-gradient`（すべて `repeating-*` 対応）ビジュアルエディタ（Interactive Canvas・水平 Stop トラック・常設インスペクター・常設カラー編集パネル・リアルタイム CSS 出力・レスポンシブ対応）と GitHub Pages 先行公開 CI/CD 基盤を実装済みです。CSS Parser、プリセット管理、公開ドキュメントサイト統合は後続 Issue で対応予定です。
+`@gradator/core`・`@gradator/css`（Serializer / Parser）および `apps/web` の `linear-gradient` / `radial-gradient` / `conic-gradient`（すべて `repeating-*` 対応）ビジュアルエディタ（Interactive Canvas・水平 Stop トラック・常設インスペクター・常設カラー編集パネル・リアルタイム CSS 出力・レスポンシブ対応）と GitHub Pages 先行公開 CI/CD 基盤を実装済みです。Web エディタの CSS インポート UI、プリセット管理、公開ドキュメントサイト統合は後続 Issue で対応予定です。
 
 ![Gradator 2 radial-gradient エディタ（デスクトップ）](./docs/images/radial-editor-desktop.png)
 

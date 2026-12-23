@@ -40,10 +40,10 @@ CSS文字列と`core`の内部モデルの相互変換を担当します。
 想定する公開API:
 
 ```ts
-parseGradient(source);
-serializeGradient(gradient);
-parseBackground(source);
-serializeDeclaration(gradient);
+parseGradient(source, options?);
+parseDeclaration(source, options?);
+serializeGradient(gradient, options?);
+serializeDeclaration(gradient, options?);
 ```
 
 初期実装では、元のCSS表記を完全に保持するlossless parserではなく、ビジュアルエディタで扱いやすい意味的なモデルへの変換を優先します。
@@ -181,7 +181,25 @@ interface ConicGradient extends GradientBase<ConicGradientStop> {
   - 数値は既定で丸めを行わず（`precision: null`）、微小な stop 位置差・繰り返し周期・`alpha` の精度を保持します（指数表記なし、`-0` は `0`、単位は常に保持）。`precision`（非負の安全な整数）を明示指定した場合のみ丸めを行い、CSS の意味や描画結果が変化し得ることを明示仕様とします。
   - `serializeDeclaration()` の `property` 検証は安全な ASCII プロパティ名・カスタムプロパティ（`--*`）の部分集合を対象とし、プロパティの実在や `<gradient>` 値との適合性までは保証しません。
 - **意味的な round-trip 互換性**: 完全な lossless 再現ではなく意味的に正しい CSS 生成を優先し、将来の CSS Parser との意味的 round-trip 互換性を目標とします（明示的な `precision` 丸めや 4 値 `<position>` 変換による元のモデルとの構造的完全一致は保証しません）。
-- **共通テストフィクスチャ（テスト専用・非公開）**: Serializer 回帰テスト・Playwright の `CSS.supports` テスト・将来の CSS Parser テストで再利用する代表ケース（全 6 種・error 0 / warning 0 のクリーンモデルと独立定義の期待 CSS）を `packages/css/test/fixtures/` に分離して管理します。各フィクスチャでは Serializer 固有の追加期待値（`legacy` 色形式・宣言出力）と共有基準 CSS（`canonicalCss`）を分離し、将来の Parser 向けに ID 除外の構造一致（`structural-without-ids`）と意味的 round-trip（`semantic-only`）を明示区別します（詳細は [`packages/css/test/fixtures/README.md`](../packages/css/test/fixtures/README.md) を参照）。
+- **共通テストフィクスチャ（テスト専用・非公開）**: Serializer 回帰テスト・Playwright の `CSS.supports` テスト・CSS Parser テストで再利用する代表ケース（全 6 種・error 0 / warning 0 のクリーンモデルと独立定義の期待 CSS）を `packages/css/test/fixtures/` に分離して管理します。各フィクスチャでは Serializer 固有の追加期待値（`legacy` 色形式・宣言出力）と共有基準 CSS（`canonicalCss`）を分離し、Parser 向けに ID 除外の構造一致（`structural-without-ids`）と意味的 round-trip（`semantic-only`）を明示区別します（詳細は [`packages/css/test/fixtures/README.md`](../packages/css/test/fixtures/README.md) を参照）。
+
+## CSS Gradient Parser API
+
+`@gradator/css` の Parser は、外部 CSS パーサーライブラリや DOM / CSSOM に依存しない Pure TypeScript の自前 Tokenizer / Parser として実装し、`@gradator/core` の既存データモデルと `validateGradient()` をそのまま利用します。
+
+- `parseGradient(source, options?)`: 全 6 種（`linear` / `radial` / `conic` × `repeating`）の単一 CSS Gradient 関数文字列を `Gradient` モデルへ変換します。
+- `parseDeclaration(source, options?)`: 単一の CSS 宣言文字列（安全な ASCII プロパティ名・ベンダープレフィックス・カスタムプロパティ `--*`、末尾 `;` 有無、`!important` 対応）を `{ property, gradient, important, warnings }` へ変換します（`!important` は `Gradient` モデルへ追加しません）。
+
+設計方針:
+
+- **責務分離と安全性ガード**: Tokenizer（`parse-tokenizer.ts`）・色（`parse-color.ts` / `parse-named-colors.ts`）・単位と `<position>`（`parse-position.ts`）・Stop/Hint と ID 生成（`parse-stops.ts`）・6 種 Gradient プレリュード（`parse-gradient-internal.ts`）・宣言外枠と公開エントリ（`parse.ts` / `parse-result.ts`）へ分離し、入力長・トークン数・括弧ネスト深度の上限ガードにより巨大入力・異常ネスト・malformed CSS に対する無限ループやスタックオーバーフローを防ぎます。
+- **例外非送出の統一 Result 型と構造化診断**: Serializer と対称な `{ ok: true, ... } | { ok: false, errors, warnings }` を返します。Parser 固有診断には原文上の `span: { start, end }` を付与し、CSS として妥当だが未対応な構文（`UNSUPPORTED_SYNTAX`）と構文・値の不正（`SYNTAX_ERROR` / `INVALID_VALUE`）を明確に分離します。構築後は必ず `validateGradient()` を実行し、Core 由来のエラー時は失敗、警告のみの場合は Parser 警告と合わせて保持します。
+- **仕様準拠とモデル非破壊の原則**:
+  - `normalizeGradient()` を自動実行せず、元の数値・単位・Stop/Hint 順序・省略値・範囲外 Stop 位置・範囲外 Gradient 角度を維持します。
+  - Double-position Color Stop（`red 0% 40%`）は同色の独立した 2 つの `ColorStop` へ展開します（単一エントリの Double-position も 2 Stop へ展開して `validateGradient()` を通します。単一位置・位置省略の単一 Color Stop は Core モデルの 2 Stop 制約により `UNSUPPORTED_SYNTAX` とします）。
+  - CSS Images 4 / CSS Values 4 に従い、単位なし `0`（`<length>` → `0px`、Linear 方向および Conic `from`/Stop/Hint `<angle>` → `0deg`）と 1 値 `<position>`（省略軸の `center` 補完）、対角逆順（`to right top` → `'top right'`）を意味等価に変換します。`<position>` は CSS Values 4 の 1・2・4 値構文に限定し、`background-position` 固有の 3 値構文は拒否します。
+  - CSS Color 4 に従い、`rgb()`/`rgba()` の R/G/B・全色関数の `alpha`・`hsl()`/`hsla()` の負の Saturation（`s < 0`）はクランプのうえ `COLOR_CHANNEL_CLAMPED` warning を発行します。一方、CSS Color 4 で parse-time クランプ対象外となる out-of-gamut HSL（`s > 100%`, `l < 0%`, `l > 100%`）は近似クランプを行わず `UNSUPPORTED_SYNTAX` で中止します。RGB 百分率は `(percent * 255) / 100` で 2 進小数誤差を回避し、HSL 色相は単位周期での先行折り返しにより微小数値精度とオーバーフロー耐性を確保します。
+  - ID は既定で決定論的（`gradient-1`, `stop-1`, ..., `hint-1`, ...）に生成し、`options.generateId` によるカスタム生成関数の失敗・不正 ID・重複 ID も構造化エラーとして安全に処理します。
 
 ## 設計原則
 
