@@ -7,6 +7,7 @@ import type {
   ParseOptions,
   ParseSourceSpan,
 } from './parse-result.ts';
+import { formatThrownValue } from './parse-stops.ts';
 import {
   extractFunctionCall,
   spanOfToken,
@@ -31,25 +32,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function formatUnknown(value: unknown): string {
-  if (typeof value === 'string') {
-    return value;
+  try {
+    if (typeof value === 'string') {
+      return value;
+    }
+    if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+      return `${value}`;
+    }
+    if (value === null) {
+      return 'null';
+    }
+    if (value === undefined) {
+      return 'undefined';
+    }
+    if (typeof value === 'symbol') {
+      return value.description === undefined ? 'Symbol()' : `Symbol(${value.description})`;
+    }
+    if (Array.isArray(value)) {
+      return 'array';
+    }
+    return typeof value;
+  } catch {
+    return 'object';
   }
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
-    return `${value}`;
-  }
-  if (value === null) {
-    return 'null';
-  }
-  if (value === undefined) {
-    return 'undefined';
-  }
-  if (typeof value === 'symbol') {
-    return value.description === undefined ? 'Symbol()' : `Symbol(${value.description})`;
-  }
-  if (Array.isArray(value)) {
-    return 'array';
-  }
-  return typeof value;
 }
 
 function createError(
@@ -74,7 +79,24 @@ function resolveParseOptions(options: unknown): {
   if (options === undefined) {
     return { errors: [] };
   }
-  if (!isRecord(options)) {
+
+  let recordCheck: boolean;
+  try {
+    recordCheck = isRecord(options);
+  } catch (caught: unknown) {
+    return {
+      errors: [
+        createError(
+          'INVALID_PARSE_OPTION',
+          `Failed to inspect parse options: ${formatThrownValue(caught)}`,
+          undefined,
+          'options',
+        ),
+      ],
+    };
+  }
+
+  if (!recordCheck) {
     return {
       errors: [
         createError(
@@ -86,22 +108,38 @@ function resolveParseOptions(options: unknown): {
       ],
     };
   }
-  if (options.generateId !== undefined && typeof options.generateId !== 'function') {
+
+  let rawGenerateId: unknown;
+  try {
+    rawGenerateId = (options as Record<string, unknown>).generateId;
+  } catch (caught: unknown) {
     return {
       errors: [
         createError(
           'INVALID_PARSE_OPTION',
-          `Invalid generateId option (received ${formatUnknown(options.generateId)}). Expected a function.`,
+          `Failed to read options.generateId: ${formatThrownValue(caught)}`,
           undefined,
           'options.generateId',
         ),
       ],
     };
   }
+
+  if (rawGenerateId !== undefined && typeof rawGenerateId !== 'function') {
+    return {
+      errors: [
+        createError(
+          'INVALID_PARSE_OPTION',
+          `Invalid generateId option (received ${formatUnknown(rawGenerateId)}). Expected a function.`,
+          undefined,
+          'options.generateId',
+        ),
+      ],
+    };
+  }
+
   return {
-    ...(options.generateId === undefined
-      ? {}
-      : { generateId: options.generateId as ParseIdGenerator }),
+    ...(rawGenerateId === undefined ? {} : { generateId: rawGenerateId as ParseIdGenerator }),
     errors: [],
   };
 }

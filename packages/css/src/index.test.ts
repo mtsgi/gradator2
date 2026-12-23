@@ -134,6 +134,7 @@ describe('@gradator/css', () => {
     expect('parseGradientPositionTokens' in css).toBe(false);
     expect('parseGradientFunctionCall' in css).toBe(false);
     expect('lookupNamedColorRgb' in css).toBe(false);
+    expect('formatThrownValue' in css).toBe(false);
     expect('GRADIENT_FIXTURES' in css).toBe(false);
     expect('LINEAR_GRADIENT_FIXTURES' in css).toBe(false);
     expect('RADIAL_GRADIENT_FIXTURES' in css).toBe(false);

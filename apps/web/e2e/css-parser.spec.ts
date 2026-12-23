@@ -173,6 +173,20 @@ const RENDER_EQUIVALENCE_CASES: readonly RenderEquivalenceCase[] = [
     label: 'linear unitless 0 angle direction',
     sourceCss: 'linear-gradient(0, #0ea5e9 0, #6366f1 100%)',
   },
+  {
+    label: 'repeating-linear-gradient double-position px stripes',
+    sourceCss: 'repeating-linear-gradient(45deg, #1e40af 0px 10px, #bfdbfe 10px 20px)',
+  },
+  {
+    label: 'repeating-radial-gradient 4-value position, hint, and translucent stops',
+    sourceCss:
+      'repeating-radial-gradient(circle farthest-corner at left 10px top 15%, rgb(255 0 0 / 0.8) 0%, 10%, hsl(220 90% 50% / 0.8) 20%)',
+  },
+  {
+    label: 'repeating-conic-gradient unitless 0, double-position, and hint',
+    sourceCss:
+      'repeating-conic-gradient(from 0 at 40% 60%, #0f172a 0 15deg, 22.5deg, #e2e8f0 30deg 45deg)',
+  },
 ];
 
 test.describe('CSS Gradient Parser real-browser verification', () => {

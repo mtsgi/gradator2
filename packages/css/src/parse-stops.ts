@@ -49,6 +49,46 @@ export function defaultIdGenerator(context: ParseIdContext): string {
   }
 }
 
+export function formatThrownValue(caught: unknown): string {
+  try {
+    if (caught instanceof Error) {
+      const message: unknown = caught.message;
+      if (typeof message === 'string' && message.length > 0) {
+        return message;
+      }
+      const name: unknown = caught.name;
+      if (typeof name === 'string' && name.length > 0) {
+        return name;
+      }
+    }
+    if (typeof caught === 'string') {
+      return caught;
+    }
+    if (typeof caught === 'number' || typeof caught === 'boolean' || typeof caught === 'bigint') {
+      return `${caught}`;
+    }
+    if (caught === null) {
+      return 'null';
+    }
+    if (caught === undefined) {
+      return 'undefined';
+    }
+    if (typeof caught === 'symbol') {
+      return caught.description === undefined ? 'Symbol()' : `Symbol(${caught.description})`;
+    }
+    if (typeof caught === 'object') {
+      const maybeMessage = (caught as { readonly message?: unknown }).message;
+      if (typeof maybeMessage === 'string' && maybeMessage.length > 0) {
+        return maybeMessage;
+      }
+      return 'non-Error object';
+    }
+    return typeof caught;
+  } catch {
+    return 'unprintable thrown value';
+  }
+}
+
 export function createIdAllocator(customGenerator?: ParseIdGenerator): IdAllocator {
   const generator: ParseIdGenerator = customGenerator ?? defaultIdGenerator;
   const seenStopIds = new Set<string>();
@@ -73,7 +113,7 @@ export function createIdAllocator(customGenerator?: ParseIdGenerator): IdAllocat
       try {
         rawId = generator(context);
       } catch (caught: unknown) {
-        const reason = caught instanceof Error ? caught.message : String(caught);
+        const reason = formatThrownValue(caught);
         return {
           ok: false,
           error: {

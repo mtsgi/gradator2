@@ -507,6 +507,109 @@ describe('CSS Gradient Parser', () => {
         }).errors[0]?.code,
       ).toBe('INVALID_PARSE_OPTION');
     });
+
+    it('returns ID_GENERATION_FAILED safely when custom generateId throws non-stringifiable values', () => {
+      const throwingErrorGetter = new Error('hidden');
+      Object.defineProperty(throwingErrorGetter, 'message', {
+        get() {
+          throw new Error('message getter failed');
+        },
+      });
+
+      const throwables: readonly unknown[] = [
+        Object.create(null),
+        {
+          toString() {
+            throw new Error('toString failed');
+          },
+        },
+        {
+          [Symbol.toPrimitive]() {
+            throw new Error('toPrimitive failed');
+          },
+        },
+        throwingErrorGetter,
+        Symbol('id-failure'),
+        null,
+        undefined,
+        42,
+      ];
+
+      for (const thrown of throwables) {
+        const res = expectGradientFail('linear-gradient(red, blue)', {
+          generateId() {
+            throw thrown;
+          },
+        });
+        expect(res.errors[0]?.code).toBe('ID_GENERATION_FAILED');
+        expect(res.errors[0]?.message).toContain('Custom generateId threw an error');
+      }
+    });
+
+    it('handles throwing ParseOptions getters, single-read generateId getter, and revoked proxies safely', () => {
+      const getterThrowsError = Object.defineProperty({}, 'generateId', {
+        get() {
+          throw new Error('getter boom');
+        },
+      }) as ParseOptions;
+
+      const getterThrowsNullProto = Object.defineProperty({}, 'generateId', {
+        get() {
+          throw Object.create(null);
+        },
+      }) as ParseOptions;
+
+      const getterThrowsUnprintable = Object.defineProperty({}, 'generateId', {
+        get() {
+          throw {
+            toString() {
+              throw new Error('nested toString fail');
+            },
+          };
+        },
+      }) as ParseOptions;
+
+      for (const badOpts of [getterThrowsError, getterThrowsNullProto, getterThrowsUnprintable]) {
+        const gradRes = expectGradientFail('linear-gradient(red, blue)', badOpts);
+        expect(gradRes.errors[0]?.code).toBe('INVALID_PARSE_OPTION');
+        expect(gradRes.errors[0]?.path).toBe('options.generateId');
+
+        const declRes = expectDeclFail('background-image: linear-gradient(red, blue);', badOpts);
+        expect(declRes.errors[0]?.code).toBe('INVALID_PARSE_OPTION');
+        expect(declRes.errors[0]?.path).toBe('options.generateId');
+      }
+
+      // Confirm options.generateId is read only once
+      let getterReadCount = 0;
+      const singleReadOptions = Object.defineProperty({}, 'generateId', {
+        get() {
+          getterReadCount += 1;
+          if (getterReadCount > 1) {
+            throw new Error('options.generateId must be read only once');
+          }
+          return (ctx: ParseIdContext) => `once-${ctx.kind}-${ctx.index}`;
+        },
+      }) as ParseOptions;
+
+      const singleReadRes = expectGradientOk('linear-gradient(red, blue)', singleReadOptions);
+      expect(getterReadCount).toBe(1);
+      expect(singleReadRes.gradient.id).toBe('once-gradient-0');
+
+      // Revoked Proxy passed as options must return INVALID_PARSE_OPTION without throwing
+      const revocable = Proxy.revocable({}, {});
+      revocable.revoke();
+      const revokedGrad = expectGradientFail(
+        'linear-gradient(red, blue)',
+        revocable.proxy as ParseOptions,
+      );
+      expect(revokedGrad.errors[0]?.code).toBe('INVALID_PARSE_OPTION');
+
+      const revokedDecl = expectDeclFail(
+        'background-image: linear-gradient(red, blue);',
+        revocable.proxy as ParseOptions,
+      );
+      expect(revokedDecl.errors[0]?.code).toBe('INVALID_PARSE_OPTION');
+    });
   });
 
   describe('Q7 & Q10 CSS declarations and !important', () => {
