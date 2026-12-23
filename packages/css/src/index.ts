@@ -1,6 +1,8 @@
 import { GRADATOR_CORE_VERSION, type GradientKind, getCorePackageInfo } from '@gradator/core';
 
 export * from './function-name.ts';
+export * from './parse-result.ts';
+export * from './parse.ts';
 export * from './serialize-result.ts';
 export * from './serialize.ts';
 

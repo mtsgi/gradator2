@@ -28,6 +28,7 @@ import {
   type VerticalPositionKeywordValue,
 } from '@gradator/core';
 import { formatGradientFunctionName } from './function-name.ts';
+import { isValidCssPropertyName } from './property-name.ts';
 import {
   CSS_COLOR_FORMATS,
   DEFAULT_DECLARATION_PROPERTY,
@@ -37,17 +38,9 @@ import {
   type GradientSerializeOptionError,
 } from './serialize-result.ts';
 
-const CSS_COLOR_FORMAT_SET: ReadonlySet<string> = new Set<string>(CSS_COLOR_FORMATS);
+export { isValidCssPropertyName };
 
-/**
- * Safe subset of ASCII CSS property names:
- * - Standard or vendor-prefixed properties: optional single leading `-`,
- *   followed by an ASCII letter and ASCII letters/digits/hyphens
- *   (e.g. `background-image`, `background`, `-webkit-mask-image`).
- * - Custom properties: `--` followed by one or more ASCII letters/digits/underscore/hyphen
- *   (e.g. `--my-gradient`, `--bg_1`).
- */
-const SAFE_ASCII_CSS_PROPERTY_PATTERN = /^(?:--[a-zA-Z0-9_-]+|-?[a-zA-Z][a-zA-Z0-9-]*)$/;
+const CSS_COLOR_FORMAT_SET: ReadonlySet<string> = new Set<string>(CSS_COLOR_FORMATS);
 
 export interface ResolvedSerializeGradientOptions {
   readonly colorFormat: CssColorFormat;
@@ -106,10 +99,6 @@ function isValidCssColorFormat(value: unknown): value is CssColorFormat {
 
 function isValidPrecision(value: unknown): value is number | null {
   return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
-}
-
-export function isValidCssPropertyName(value: unknown): value is string {
-  return typeof value === 'string' && SAFE_ASCII_CSS_PROPERTY_PATTERN.test(value);
 }
 
 export function resolveSerializeGradientOptions(

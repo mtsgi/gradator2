@@ -160,6 +160,128 @@ Serializer の回帰テストおよび将来の CSS Parser（Issue #12）で共�
 
 詳細は [test/fixtures/README.md](./test/fixtures/README.md) を参照してください。
 
-## 今後の予定
+## CSS Parser API
 
-- `parseGradient()` / `parseBackground()` の実装（後続 Issue）
+CSS Gradient 文字列（関数単体および CSS 宣言）を `@gradator/core` の semantic model (`Gradient`) へ変換する Pure TypeScript の自前 Tokenizer / Parser を提供します。外部 CSS パーサーライブラリや DOM / CSSOM には依存せず、入力やオプションオブジェクトを破壊しません。
+
+### 公開 API
+
+- `parseGradient(source, options?)`: 全 6 種の CSS Gradient 関数文字列（`linear-gradient()` / `radial-gradient()` / `conic-gradient()` および各 `repeating-*`）を解析します。
+- `parseDeclaration(source, options?)`: 単一の CSS 宣言文字列（例: `background-image: linear-gradient(...);` / `--hero: ... !important`）を解析し、`property`・`gradient`・`important` を返します。
+- 型ガード・定数:
+  - `isParseGradientSuccess()` / `isParseGradientFailure()`
+  - `isParseDeclarationSuccess()` / `isParseDeclarationFailure()`
+  - `isGradientParseError()` / `isGradientParseWarning()`
+  - `PARSE_ID_KINDS`（`['gradient', 'stop', 'hint']`）
+  - `GRADIENT_PARSE_ERROR_CODES`
+  - `GRADIENT_PARSE_WARNING_CODES`（`['COLOR_CHANNEL_CLAMPED']`）
+
+### Result 型と診断
+
+`parseGradient()` / `parseDeclaration()` は例外を投げず、Serializer と対称な discriminated union Result を返します。
+
+```ts
+type ParseGradientResult =
+  | {
+      readonly ok: true;
+      readonly gradient: Gradient;
+      readonly warnings: readonly ParseWarning[];
+    }
+  | {
+      readonly ok: false;
+      readonly errors: readonly ParseError[];
+      readonly warnings: readonly ParseWarning[];
+    };
+
+type ParseDeclarationResult =
+  | {
+      readonly ok: true;
+      readonly property: string;
+      readonly gradient: Gradient;
+      readonly important: boolean;
+      readonly warnings: readonly ParseWarning[];
+    }
+  | {
+      readonly ok: false;
+      readonly errors: readonly ParseError[];
+      readonly warnings: readonly ParseWarning[];
+    };
+```
+
+- **Parser 固有診断と原文位置 (`span`)**: Parser 固有のエラー・警告には原文の 0-based UTF-16 オフセット `span: { start, end }` を付与し、インポート UI 等から問題箇所を特定できます。
+  - エラーコード: `INVALID_PARSE_INPUT` / `INVALID_PARSE_OPTION` / `INPUT_LIMIT_EXCEEDED` / `SYNTAX_ERROR` / `UNSUPPORTED_SYNTAX` / `INVALID_VALUE` / `INVALID_GENERATED_ID` / `DUPLICATE_GENERATED_ID` / `ID_GENERATION_FAILED`
+  - 警告コード: `COLOR_CHANNEL_CLAMPED`
+- **`validateGradient()` との連携**: 構文解析・モデル構築後に必ず `@gradator/core` の `validateGradient()` を実行します。Core 由来のエラーがある場合は成功モデルを返さず失敗とし、警告（`UNORDERED_STOPS` / `UNNORMALIZED_ANGLE` / `COLOR_HINT_OUT_OF_RANGE` / `DEGENERATE_REPEATING_INTERVAL` 等）は Parser 警告と合わせて保持して返却します。
+- **`normalizeGradient()` との責務分離**: Parser 内部では `normalizeGradient()` を自動実行しません。元の数値・単位・Stop/Hint 順序・範囲外 Stop 位置・範囲外 Gradient 角度をそのまま保持します（色チャンネルの CSS Color 4 仕様準拠変換を除く）。
+
+### 対応構文・変換方針・対象外
+
+#### 対応構文
+
+- **6 種の Gradient 関数**: `linear-gradient` / `radial-gradient` / `conic-gradient` と各 `repeating-*`（大文字小文字不問、CSS コメント・空白対応）。
+- **ジオメトリと省略維持**:
+  - `direction` / `shape` / `size` / `angle` / `position` / Stop `position` の省略はモデル上 `undefined` のまま維持します（shape 省略の単一 `<length>` や 2 軸半径でも暗黙の `shape` を補完しません）。
+  - **Linear**: `<angle>`、`to <side-or-corner>`（`to right top` 等の水平先対角は Core モデル表現 `'top right'` へ意味等価に正規化）。
+  - **Radial**: `circle` / `ellipse`、4 種 extent、単一 `<length>` 半径、2 軸 `<length-percentage>` 半径（`shape` と `size` は任意順）、`at <position>`。
+  - **Conic**: `from <angle>`、`at <position>`。
+- **中心位置 `<position>`（CSS Values Level 4）**: 1 値・2 値・4 値構文に対応します（1 値構文の省略軸は Core `GradientPosition` の必須軸へ等価な `center` キーワードで補完します）。`background-position` 固有の 3 値構文（例: `at right 20px center`）は `<position>` 仕様外のため `INVALID_VALUE` として拒否します。
+- **単位なし `0` の等価変換**: CSS Images 4 / CSS Values 4 に従い、`<length>` 文脈（Linear/Radial の Stop・Hint・Radial 半径・`<position>` オフセット）の単位なし `0` は `length(0, 'px')`、`<angle>` 文脈（Linear 方向および Conic の `from` / Stop / Hint）の単位なし `0` は `angle(0, 'deg')` へ変換します。
+- **色表記と CSS Color 4 チャンネル変換**:
+  - HEX（3/4/6/8 桁）、CSS Color 4 全 148 名前付き色、`transparent` → `srgb` へ意味保持変換。
+  - `rgb()` / `rgba()`・`hsl()` / `hsla()` の modern（スペース区切り・`/` alpha）および legacy（カンマ区切り）構文に対応。RGB 百分率は `(percent * 255) / 100` で 2 進小数誤差を回避し、HSL 色相は単位周期で先行折り返し後に度数換算して微小精度保持とオーバーフロー耐性を両立します。
+  - CSS Color 4 仕様が定める parse-time クランプ（`rgb()`/`rgba()` の `r`/`g`/`b`、全色関数の `alpha`、`hsl()`/`hsla()` の負の Saturation `s < 0`）はクランプ後に `COLOR_CHANNEL_CLAMPED` warning を返します。
+- **Color Stop / Hint / Double-position**:
+  - Double-position Color Stop（例: `red 0% 40%`）は同色の独立した 2 つの `ColorStop`（順序維持・一意 ID）へ展開します。単一エントリの Double-position（例: `linear-gradient(red 0% 50%)`）も 2 Stop へ展開して検証します。
+- **CSS 宣言 (`parseDeclaration()`)**:
+  - 安全な ASCII プロパティ名・ベンダープレフィックス（ASCII 小文字へ正規化）およびカスタムプロパティ `--*`（大文字小文字を保持）と単一 Gradient 関数を受理します。末尾 `;` の有無および `!important`（`important: boolean`）に対応します（`!important` は `Gradient` モデルへ追加しません）。
+
+#### 対象外（`UNSUPPORTED_SYNTAX` で中止）
+
+- 現行 Core モデルで表現できない色空間・色関数・キーワード（`oklch()`, `oklab()`, `lab()`, `lch()`, `hwb()`, `color()`, `color-mix()`, `light-dark()`, `currentColor`, システムカラー, `none`, 相対色構文 `rgb(from ...)` 等）
+- CSS Color 4 で parse-time クランプされない out-of-gamut HSL（`s > 100%` または `l < 0%` / `l > 100%`）— 意味を変える近似クランプを行わず `UNSUPPORTED_SYNTAX` とします
+- 色補間空間・hue 補間（`in oklch`, `in hsl longer hue` 等）
+- 単一位置または位置省略の単一 Color Stop（例: `linear-gradient(red)`, `linear-gradient(red 50%)` — CSS Images 4 では妥当だが現行 Core モデルの 2 Stop 制約により `UNSUPPORTED_SYNTAX`）
+- CSS 関数評価（`var()`, `calc()`, `min()`, `max()`, `clamp()` 等）、未対応 CSS 長さ単位（`ch`, `dvh`, `cqw` 等）、ベンダープレフィックス付きグラデーション関数（`-webkit-linear-gradient()` 等）、CSS エスケープ表現
+- 複数レイヤー（カンマ区切り複数画像）、複合 `background` 値、複数宣言・スタイルシート全体
+
+### ID 生成 (`options.generateId`)
+
+- 既定では決定論的 ID（`'gradient-1'`, `'stop-1'`, `'stop-2'`, ..., `'hint-1'`, ...）を割り当てます。
+- `options.generateId` でカスタム生成関数 `(context: ParseIdContext) => string` を指定できます。例外送出（`ID_GENERATION_FAILED`）、空/空白/非文字列（`INVALID_GENERATED_ID`）、Stop/Hint 間重複（`DUPLICATE_GENERATED_ID`）はすべて構造化エラーとして安全に処理します。
+
+### 意味的 round-trip の制約
+
+Parser は原文の書式・コメント・HEX/名前付き色表記・Double-position 表記をそのまま復元する lossless parser ではなく、描画上の意味を維持する **semantic round-trip** を提供します。
+
+- `parseGradient(css) -> serializeGradient(gradient)` では HEX/名前付き色・単位なし `0`・Double-position・1 値 `<position>`・対角逆順キーワード等が標準的な Core/Serializer 表現へ正規化されます。
+- `parseGradient(css) -> serializeGradient(gradient) -> parseGradient(out)` は（既定 ID 生成を含めて）構造的に冪等です。
+- `parseDeclaration()` の `important` メタデータは結果オブジェクト上で別途保持されます（`serializeDeclaration()` には破壊的変更を加えていません）。
+
+### Parser 利用例
+
+```ts
+import {
+  isParseDeclarationSuccess,
+  isParseGradientSuccess,
+  parseDeclaration,
+  parseGradient,
+  serializeGradient,
+} from '@gradator/css';
+
+const parsed = parseGradient(
+  'linear-gradient(135deg, #ff5722 0% 30%, 50%, hsl(0.5turn 80% 55%) 100%)',
+);
+if (isParseGradientSuccess(parsed)) {
+  const out = serializeGradient(parsed.gradient);
+  if (out.ok) {
+    // linear-gradient(135deg, rgb(255 87 34) 0%, rgb(255 87 34) 30%, 50%, hsl(180 80% 55%) 100%)
+    console.log(out.css);
+  }
+}
+
+const decl = parseDeclaration('--Hero-Bg: conic-gradient(from 0, red 0, blue 1turn) !important;');
+if (isParseDeclarationSuccess(decl)) {
+  console.log(decl.property); // '--Hero-Bg'
+  console.log(decl.important); // true
+}
+```
