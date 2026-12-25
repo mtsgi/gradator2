@@ -80,6 +80,7 @@
   /* Layout dimensions */
   --header-height: 52px;
   --toolbar-height: 46px;
+  --preset-panel-width: 268px;
   --inspector-width: 320px;
 
   /* Control & touch sizing */

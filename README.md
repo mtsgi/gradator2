@@ -92,7 +92,21 @@ GitHub Pages の初期設定（`Settings > Pages > Source: GitHub Actions`）、
 
 ## 開発状況
 
-`@gradator/core`・`@gradator/css`（Serializer / Parser）および `apps/web` の `linear-gradient` / `radial-gradient` / `conic-gradient`（すべて `repeating-*` 対応）ビジュアルエディタ（Interactive Canvas・水平 Stop トラック・常設インスペクター・常設カラー編集パネル・リアルタイム CSS 出力・レスポンシブ対応）と GitHub Pages 先行公開 CI/CD 基盤を実装済みです。Web エディタの CSS インポート UI、プリセット管理、公開ドキュメントサイト統合は後続 Issue で対応予定です。
+`@gradator/core`・`@gradator/css`（Serializer / Parser）および `apps/web` の `linear-gradient` / `radial-gradient` / `conic-gradient`（すべて `repeating-*` 対応）ビジュアルエディタ（Interactive Canvas・水平 Stop トラック・常設インスペクター・常設カラー編集パネル・リアルタイム CSS 出力・常設プリセットパネル / モバイル 5 タブ・JSON Import/Export・CSS インポート UI・レスポンシブ対応）と GitHub Pages 先行公開 CI/CD 基盤を実装済みです。公開ドキュメントサイト統合（`apps/docs`）は後続 Issue で対応予定です。
+
+### プリセット管理・JSON Import/Export・CSS インポート
+
+- **内蔵プリセット & ユーザープリセット**: 全 6 種類（`linear` / `radial` / `conic` × `repeating`）を網羅する読み取り専用の内蔵プリセット（7 件）と、新規保存・明示的上書き・別名保存・複製・名前変更・削除・お気に入り・名前検索・種別フィルター・お気に入り絞り込み・更新日時ソートに対応したユーザープリセットを Desktop 常設サイドパネルおよび Mobile `Presets` タブで管理できます。
+- **未保存変更の保護**: 編集中の Gradient モデルと保存基準スナップショットの差分から「変更あり」を検出し、プリセット読込や CSS の直接編集前には「保存して読み込む」「変更を破棄して読み込む」「キャンセル」を確認します。編集中プリセットの削除や他タブ更新でもキャンバス内容は自動置換しません。
+- **JSON Export / Import（v1 スキーマ）**: 個別・全件とも共通の `format: "gradator-presets"` / `version: 1` 配列形式でメタデータと Gradient semantic model をエクスポートします。インポート時はサイズ（2 MiB）・件数（500 件）・Stop 数（256 件）・重複 ID・未知バージョン・`@gradator/core` `validateGradient()` を厳格検証し、不正ファイルは全体拒否、完全一致は自動スキップ、ID 競合は「別 ID で追加」「既存を上書き」「スキップ」を明示選択して一括保存します。
+- **`localStorage` 永続化・1 世代バックアップ・競合対策**: 主キー `gradator2.presets` と 1 世代バックアップ `gradator2.presets.backup` にバージョン付きドキュメントを保存します。主データ破損や主キー欠損＋バックアップ残存時は自動上書きせず明示復元・破損原文ダウンロードを提供し、主キー・バックアップ双方の未知将来バージョンを保護します。`navigator.locks`（Web Locks API）対応環境では書込を直列化し、非対応環境では直前再読込＋`revision` / 原文スナップショット比較＋`storage` イベント同期へフォールバックします（`localStorage` 2 キー間の書込および Web Locks 非対応環境での同時書込に対する完全なハードウェア原子性は保証されません）。
+- **CSS インポート UI**: `@gradator/css` の `parseGradient()` / `parseDeclaration()` を利用して単一 Gradient 関数・単一 CSS 宣言を解析し、プレビュー・位置付きエラー・警告を表示したうえで「プリセットに保存」または「エディタで開く」を選択できます。複数レイヤー・`var()`・`calc()`・`oklch()` / 色補間空間・ルールセット `{ ... }` 等は未対応構文として明示拒否します。宣言の `property` および `!important` は確認表示のみ行い、Gradient モデル・プリセット保存・エディタ CSS 出力には保持しません。
+
+![Gradator 2 プリセット管理（デスクトップ）](./docs/images/presets-desktop.png)
+
+![Gradator 2 CSS インポートダイアログ（デスクトップ）](./docs/images/css-import-dialog-desktop.png)
+
+![Gradator 2 プリセットタブ（モバイル）](./docs/images/presets-mobile.png)
 
 ![Gradator 2 radial-gradient エディタ（デスクトップ）](./docs/images/radial-editor-desktop.png)
 

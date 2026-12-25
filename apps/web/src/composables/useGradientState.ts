@@ -38,9 +38,6 @@ import {
   type GradientOperationSuccess,
   type GradientPosition,
   type GradientStop,
-  type HorizontalPosition,
-  type Length,
-  type LengthPercentage,
   type LinearDirection,
   type LinearGradientStop,
   type RadialExtent,
@@ -48,11 +45,10 @@ import {
   type RadialSize,
   type SetRadialGradientKindOptions,
   type StopPosition,
-  type VerticalPosition,
 } from '@gradator/core';
 import { formatGradientFunctionName, serializeDeclaration, serializeGradient } from '@gradator/css';
 import { computed, getCurrentScope, onScopeDispose, readonly, ref, shallowRef } from 'vue';
-import { isSameColorValue, normalizeHue, normalizeZero } from '../lib/color-adapter.ts';
+import { normalizeHue, normalizeZero } from '../lib/color-adapter.ts';
 import {
   computeConicRepeatingPeriodInfo,
   conicPositionToPercent,
@@ -65,6 +61,7 @@ import {
   type ConicStopUnit,
   type KindSwitchCompatibilityPlan,
 } from '../lib/conic-geometry.ts';
+import { cloneGradient, isSameGradient } from '../lib/preset-schema.ts';
 import {
   convertCustomRadialSizeForShape,
   isFiniteGradientPosition,
@@ -82,6 +79,8 @@ import {
   resolveNextSelectedStopIdAfterRemove,
   type RepeatingPeriodInfo,
 } from '../lib/stop-helpers.ts';
+
+export { isSameGradient };
 
 export interface GradientCommitEvent {
   readonly previous: Gradient;
@@ -183,167 +182,6 @@ export interface GradientStateOperationFailure extends GradientOperationFailure 
 export type GradientStateOperationResult =
   | GradientStateOperationSuccess
   | GradientStateOperationFailure;
-
-function isSameUnitValue(
-  a: Angle | Length | LengthPercentage | StopPosition | undefined,
-  b: Angle | Length | LengthPercentage | StopPosition | undefined,
-): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (a === undefined || b === undefined) {
-    return false;
-  }
-  return a.unit === b.unit && Object.is(a.value, b.value);
-}
-
-function isSameLinearDirection(
-  a: LinearDirection | undefined,
-  b: LinearDirection | undefined,
-): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (a === undefined || b === undefined || a.kind !== b.kind) {
-    return false;
-  }
-  if (a.kind === 'angle' && b.kind === 'angle') {
-    return isSameUnitValue(a.angle, b.angle);
-  }
-  if (a.kind === 'side-or-corner' && b.kind === 'side-or-corner') {
-    return a.to === b.to;
-  }
-  return false;
-}
-
-function isSameHorizontalPosition(a: HorizontalPosition, b: HorizontalPosition): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (a.kind !== b.kind) {
-    return false;
-  }
-  if (a.kind === 'value' && b.kind === 'value') {
-    return isSameUnitValue(a.value, b.value);
-  }
-  if (a.kind === 'keyword' && b.kind === 'keyword') {
-    return a.keyword === b.keyword;
-  }
-  if (a.kind === 'edge-offset' && b.kind === 'edge-offset') {
-    return a.edge === b.edge && isSameUnitValue(a.offset, b.offset);
-  }
-  return false;
-}
-
-function isSameVerticalPosition(a: VerticalPosition, b: VerticalPosition): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (a.kind !== b.kind) {
-    return false;
-  }
-  if (a.kind === 'value' && b.kind === 'value') {
-    return isSameUnitValue(a.value, b.value);
-  }
-  if (a.kind === 'keyword' && b.kind === 'keyword') {
-    return a.keyword === b.keyword;
-  }
-  if (a.kind === 'edge-offset' && b.kind === 'edge-offset') {
-    return a.edge === b.edge && isSameUnitValue(a.offset, b.offset);
-  }
-  return false;
-}
-
-function isSameGradientPosition(
-  a: GradientPosition | undefined,
-  b: GradientPosition | undefined,
-): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (a === undefined || b === undefined) {
-    return false;
-  }
-  return isSameHorizontalPosition(a.x, b.x) && isSameVerticalPosition(a.y, b.y);
-}
-
-function isSameRadialSize(a: RadialSize | undefined, b: RadialSize | undefined): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (a === undefined || b === undefined || a.kind !== b.kind) {
-    return false;
-  }
-  if (a.kind === 'extent' && b.kind === 'extent') {
-    return a.extent === b.extent;
-  }
-  if (a.kind === 'length' && b.kind === 'length') {
-    return isSameUnitValue(a.radius, b.radius);
-  }
-  if (a.kind === 'radii' && b.kind === 'radii') {
-    return isSameUnitValue(a.x, b.x) && isSameUnitValue(a.y, b.y);
-  }
-  return false;
-}
-
-function isSameStop(a: GradientStop, b: GradientStop): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (a.id !== b.id || a.kind !== b.kind) {
-    return false;
-  }
-  if (!isSameUnitValue(a.position, b.position)) {
-    return false;
-  }
-  if (a.kind === 'color' && b.kind === 'color') {
-    return isSameColorValue(a.color, b.color);
-  }
-  return true;
-}
-
-/**
- * Structural value equality for two immutable `@gradator/core` Gradients.
- * Used at the live/commit boundary so dragging away and back to the exact
- * starting value is detected as a no-op rather than relying only on `===`.
- */
-export function isSameGradient(a: Gradient, b: Gradient): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (a.id !== b.id || a.kind !== b.kind || a.repeating !== b.repeating) {
-    return false;
-  }
-  if (a.stops.length !== b.stops.length) {
-    return false;
-  }
-
-  if (a.kind === 'linear' && b.kind === 'linear') {
-    if (!isSameLinearDirection(a.direction, b.direction)) {
-      return false;
-    }
-  } else if (a.kind === 'radial' && b.kind === 'radial') {
-    if (
-      a.shape !== b.shape ||
-      !isSameRadialSize(a.size, b.size) ||
-      !isSameGradientPosition(a.position, b.position)
-    ) {
-      return false;
-    }
-  } else if (a.kind === 'conic' && b.kind === 'conic') {
-    if (!isSameUnitValue(a.angle, b.angle) || !isSameGradientPosition(a.position, b.position)) {
-      return false;
-    }
-  }
-
-  for (let i = 0; i < a.stops.length; i += 1) {
-    if (!isSameStop(a.stops[i], b.stops[i])) {
-      return false;
-    }
-  }
-
-  return true;
-}
 
 /**
  * Creates the default 2-stop `linear-gradient` for the product editor:
@@ -1773,6 +1611,70 @@ export function useGradientState(options?: UseGradientStateOptions) {
     }
   }
 
+  /**
+   * Atomically replaces the entire Gradient model (e.g. when loading a preset
+   * or opening a parsed CSS gradient).
+   *
+   * Validates `nextGradient` strictly BEFORE touching any existing state
+   * (gradient, selection, per-kind geometry caches, or pending transaction),
+   * so invalid inputs leave the live editing session completely untouched.
+   */
+  function replaceGradient(
+    nextGradient: Gradient,
+    replaceOptions?: { readonly reason?: string },
+  ): GradientStateOperationResult {
+    const check = validateGradient(nextGradient);
+    if (!check.valid) {
+      return {
+        ok: false,
+        error: {
+          code: 'INVALID_GEOMETRY',
+          message:
+            check.errors[0]?.message ??
+            '読み込み対象のグラデーションが無効なため現在の編集状態を維持しました。',
+        },
+      };
+    }
+
+    const cloned = cloneGradient(nextGradient);
+    const previous = gradient.value;
+
+    clearPendingState();
+    lastOperationError.value = null;
+
+    // Reset per-kind geometry caches to match the loaded gradient so geometry
+    // from a prior preset never leaks across kind switches.
+    if (cloned.kind === 'linear') {
+      savedLinearDirection = cloned.direction;
+      savedRadialGeometry = null;
+      savedConicGeometry = null;
+    } else if (cloned.kind === 'radial') {
+      savedLinearDirection = linearAngleDirection(angle(135, 'deg'));
+      savedRadialGeometry = {
+        shape: cloned.shape,
+        size: cloned.size,
+        position: cloned.position,
+      };
+      savedConicGeometry = null;
+    } else {
+      savedLinearDirection = linearAngleDirection(angle(135, 'deg'));
+      savedRadialGeometry = null;
+      savedConicGeometry = {
+        angle: cloned.angle,
+        position: cloned.position,
+      };
+    }
+
+    gradient.value = cloned;
+    selectedStopId.value = extractColorStops(cloned.stops)[0]?.id ?? null;
+
+    if (!isSameGradient(previous, cloned)) {
+      emitCommit(previous, cloned, replaceOptions?.reason ?? 'replace-gradient');
+    }
+
+    return { ok: true, gradient: cloned };
+  }
+
   if (getCurrentScope()) {
     onScopeDispose(() => {
       commitPending(undefined, 'dispose');
@@ -1803,6 +1705,7 @@ export function useGradientState(options?: UseGradientStateOptions) {
     selectedStop,
     angleDegrees,
     applyOperation,
+    replaceGradient,
     commitPending,
     cancelPending,
     setKind,

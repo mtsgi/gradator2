@@ -376,12 +376,25 @@ function flushPending(): void {
   commitActiveLiveEdit({ markSuperseded: true });
 }
 
+function resetSession(): void {
+  if (activeLive !== null) {
+    markGestureSuperseded(activeLive.gestureId);
+    activeLive = null;
+  }
+  lastEmittedColor = null;
+  sessionHsv.value = derivePickerHsv(props.modelValue, null, { resetSession: true });
+  hexInput.value = formattedHex.value;
+  isHexDirty.value = false;
+  hexError.value = false;
+}
+
 function clearHexError(): void {
   hexError.value = false;
 }
 
 defineExpose({
   flushPending,
+  resetSession,
   clearHexError,
 });
 
