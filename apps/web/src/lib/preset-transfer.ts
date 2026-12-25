@@ -4,6 +4,7 @@ import {
   PRESET_EXPORT_FORMAT,
   PRESET_EXPORT_VERSION,
   cloneUserPreset,
+  formatPresetExportDocument,
   generateUserPresetId,
   isSameUserPresetRecord,
   type PresetExport,
@@ -64,7 +65,7 @@ export function serializePresetExport(
   presets: readonly UserPreset[],
   nowIso: string = new Date().toISOString(),
 ): string {
-  return `${JSON.stringify(createPresetExportDocument(presets, nowIso), null, 2)}\n`;
+  return formatPresetExportDocument(createPresetExportDocument(presets, nowIso));
 }
 
 function sanitizeFilenameSlug(name: string): string {

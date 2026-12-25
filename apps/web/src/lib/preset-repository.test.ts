@@ -334,4 +334,80 @@ describe('preset-repository', () => {
     expect(tab1Write.code).toBe('STORAGE_CONFLICT');
     expect(tab1Write.latestState?.status).toBe('ok');
   });
+
+  it('protects >2 MiB future-version storage on BOTH primary and backup keys against overwrite, restore, and reset', async () => {
+    const oversizedFutureDoc = JSON.stringify({
+      futurePayload: 'z'.repeat(2 * 1024 * 1024 + 8192),
+      format: PRESET_STORAGE_FORMAT,
+      version: 2,
+      revision: 1,
+      updatedAt: '2026-12-25T12:00:00.000Z',
+      presets: [],
+    });
+
+    // 1. Oversized future version in primary key
+    const primaryStorage = createMemoryStorage({
+      [PRESET_STORAGE_KEY]: oversizedFutureDoc,
+      [PRESET_BACKUP_KEY]: makeStoredDoc([makePreset('p-1', 'Old V1')], 1),
+    });
+    const readPrimary = readPresetStorage({ storage: primaryStorage });
+    if (readPrimary.status !== 'future-version') {
+      throw new Error(`Expected future-version on primary, got ${readPrimary.status}`);
+    }
+    expect(readPrimary.futureSource).toBe('primary');
+    expect(readPrimary.detectedVersion).toBe(2);
+
+    const resetPrimary = await resetCorruptedStorage({
+      expectedSnapshot: getRawSnapshotFromReadResult(readPrimary),
+      deps: { storage: primaryStorage, lockRunner: null },
+    });
+    if (resetPrimary.ok) {
+      throw new Error('Expected reset to be blocked on oversized primary future version');
+    }
+    expect(resetPrimary.code).toBe('FUTURE_VERSION_PROTECTED');
+    expect(primaryStorage.data.get(PRESET_STORAGE_KEY)).toBe(oversizedFutureDoc);
+
+    const restorePrimary = await restoreFromBackup({
+      expectedSnapshot: getRawSnapshotFromReadResult(readPrimary),
+      deps: { storage: primaryStorage, lockRunner: null },
+    });
+    if (restorePrimary.ok) {
+      throw new Error('Expected restore to be blocked on oversized primary future version');
+    }
+    expect(restorePrimary.code).toBe('FUTURE_VERSION_PROTECTED');
+    expect(primaryStorage.data.get(PRESET_STORAGE_KEY)).toBe(oversizedFutureDoc);
+
+    // 2. Oversized future version in backup key (even when primary is missing or valid v1)
+    const backupStorage = createMemoryStorage({
+      [PRESET_STORAGE_KEY]: makeStoredDoc([makePreset('p-1', 'V1')], 1),
+      [PRESET_BACKUP_KEY]: oversizedFutureDoc,
+    });
+    const readBackup = readPresetStorage({ storage: backupStorage });
+    if (readBackup.status !== 'future-version') {
+      throw new Error(`Expected future-version on backup, got ${readBackup.status}`);
+    }
+    expect(readBackup.futureSource).toBe('backup');
+    expect(readBackup.detectedVersion).toBe(2);
+
+    const writeBackup = await commitPresetMutation({
+      expectedSnapshot: getRawSnapshotFromReadResult(readBackup),
+      deps: { storage: backupStorage, lockRunner: null },
+      mutate: () => ({ ok: true, nextPresets: [] }),
+    });
+    if (writeBackup.ok) {
+      throw new Error('Expected write to be blocked when backup has oversized future version');
+    }
+    expect(writeBackup.code).toBe('FUTURE_VERSION_PROTECTED');
+    expect(backupStorage.data.get(PRESET_BACKUP_KEY)).toBe(oversizedFutureDoc);
+
+    const resetBackup = await resetCorruptedStorage({
+      expectedSnapshot: getRawSnapshotFromReadResult(readBackup),
+      deps: { storage: backupStorage, lockRunner: null },
+    });
+    if (resetBackup.ok) {
+      throw new Error('Expected reset to be blocked when backup has oversized future version');
+    }
+    expect(resetBackup.code).toBe('FUTURE_VERSION_PROTECTED');
+    expect(backupStorage.data.get(PRESET_BACKUP_KEY)).toBe(oversizedFutureDoc);
+  });
 });

@@ -329,4 +329,127 @@ describe('preset-schema', () => {
     }
     expect(futureRes.detectedVersion).toBe(3);
   });
+
+  it('matches save-time size validation to exact pretty-printed export JSON near the 2 MiB boundary', () => {
+    const denseStops = Array.from({ length: 100 }, (_, idx) =>
+      createColorStop({
+        id: `stop-id-pad-${idx}`,
+        color: srgb(100, 150, 200, 1),
+        position: percentage(idx),
+      }),
+    );
+
+    // Binary search for exact preset count just under the 2 MiB formatted export limit
+    const buildList = (count: number) =>
+      Array.from({ length: count }, (_, idx) =>
+        makePreset({
+          id: `near-limit-${idx}`,
+          name: `Near Limit ${idx}`,
+          gradient: createLinearGradient({
+            id: `grad-near-${idx}`,
+            repeating: false,
+            stops: denseStops,
+          }),
+        }),
+      );
+
+    let low = 1;
+    let high = 120;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      const res = validateUserPresetsForSave(buildList(mid), 1, '2026-12-25T12:00:00.000Z');
+      if (res.ok) {
+        low = mid;
+      } else {
+        high = mid - 1;
+      }
+    }
+
+    // `low` passes save validation AND its actual pretty-printed export MUST be <= 2 MiB and re-importable
+    const acceptedList = buildList(low);
+    const saveOk = validateUserPresetsForSave(acceptedList, 1, '2026-12-25T12:00:00.000Z');
+    expect(saveOk.ok).toBe(true);
+
+    const exportedJson = `${JSON.stringify(
+      {
+        format: PRESET_EXPORT_FORMAT,
+        version: PRESET_EXPORT_VERSION,
+        exportedAt: '2026-12-25T12:00:00.000Z',
+        presets: acceptedList,
+      } satisfies PresetExport,
+      null,
+      2,
+    )}\n`;
+    expect(new TextEncoder().encode(exportedJson).byteLength).toBeLessThanOrEqual(
+      MAX_PRESET_JSON_BYTES,
+    );
+    const reimported = parsePresetExportJson(exportedJson);
+    if (reimported.status !== 'ok') {
+      throw new Error('Expected saved presets near 2 MiB to export and re-import cleanly');
+    }
+    expect(reimported.document.presets.length).toBe(low);
+
+    // `low + 1` has compact JSON < 2 MiB, yet pretty-printed export > 2 MiB -> MUST be rejected at save time!
+    const justOverList = buildList(low + 1);
+    const compactBytes = new TextEncoder().encode(
+      JSON.stringify({
+        format: PRESET_EXPORT_FORMAT,
+        version: PRESET_EXPORT_VERSION,
+        exportedAt: '2026-12-25T12:00:00.000Z',
+        presets: justOverList,
+      }),
+    ).byteLength;
+    expect(compactBytes).toBeLessThan(MAX_PRESET_JSON_BYTES);
+
+    const saveRejected = validateUserPresetsForSave(justOverList, 1, '2026-12-25T12:00:00.000Z');
+    if (saveRejected.ok) {
+      throw new Error('Expected list whose pretty-printed export exceeds 2 MiB to be rejected');
+    }
+    expect(saveRejected.issues[0]?.code).toBe('INPUT_SIZE_EXCEEDED');
+  });
+
+  it('classifies >2 MiB future-version storage and export documents as future-version instead of corrupted', () => {
+    const bigPayload = 'x'.repeat(MAX_PRESET_JSON_BYTES + 4096);
+
+    // version at start
+    const bigFutureStart = JSON.stringify({
+      format: PRESET_STORAGE_FORMAT,
+      version: 2,
+      revision: 1,
+      updatedAt: '2026-12-25T12:00:00.000Z',
+      presets: [],
+      futureBlob: bigPayload,
+    });
+    const startRes = parseStoredPresetDocumentJson(bigFutureStart);
+    if (startRes.status !== 'future-version') {
+      throw new Error(`Expected future-version, got ${startRes.status}`);
+    }
+    expect(startRes.detectedVersion).toBe(2);
+
+    // version at the very end (after >2 MiB payload)
+    const bigFutureEnd = JSON.stringify({
+      futureBlob: bigPayload,
+      format: PRESET_STORAGE_FORMAT,
+      version: 5,
+    });
+    const endRes = parseStoredPresetDocumentJson(bigFutureEnd);
+    if (endRes.status !== 'future-version') {
+      throw new Error(`Expected future-version when version is at end, got ${endRes.status}`);
+    }
+    expect(endRes.detectedVersion).toBe(5);
+
+    // >2 MiB future-version export JSON
+    const bigFutureExport = JSON.stringify({
+      format: PRESET_EXPORT_FORMAT,
+      version: 3,
+      exportedAt: '2026-12-25T12:00:00.000Z',
+      presets: [],
+      futureBlob: bigPayload,
+    });
+    const exportRes = parsePresetExportJson(bigFutureExport);
+    if (exportRes.status !== 'future-version') {
+      throw new Error(`Expected future-version export, got ${exportRes.status}`);
+    }
+    expect(exportRes.detectedVersion).toBe(3);
+  });
 });

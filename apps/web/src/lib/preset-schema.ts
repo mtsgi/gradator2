@@ -44,10 +44,61 @@ export const PRESET_STORAGE_FORMAT = 'gradator-preset-storage' as const;
 export const PRESET_STORAGE_VERSION = 1 as const;
 
 export const MAX_PRESET_JSON_BYTES = 2 * 1024 * 1024; // 2 MiB
+const MAX_FUTURE_PROBE_BYTES = 16 * 1024 * 1024; // 16 MiB safe JSON.parse probe bound
+const FUTURE_PROBE_EDGE_CHARS = 8192;
 export const MAX_PRESET_COUNT = 500;
 export const MAX_GRADIENT_STOPS = 256;
 export const MAX_PRESET_NAME_LENGTH = 100;
 export const MAX_PRESET_ID_LENGTH = 128;
+
+export function formatPresetExportDocument(doc: PresetExport): string {
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+function detectFutureVersionInOversizedText(
+  rawText: string,
+  expectedFormat: string,
+  currentVersion: number,
+): number | null {
+  const byteSize = getUtf8ByteLength(rawText);
+
+  if (byteSize <= MAX_FUTURE_PROBE_BYTES) {
+    try {
+      const parsed: unknown = JSON.parse(rawText);
+      if (
+        isPlainObject(parsed) &&
+        parsed.format === expectedFormat &&
+        typeof parsed.version === 'number' &&
+        Number.isInteger(parsed.version) &&
+        parsed.version > currentVersion
+      ) {
+        return parsed.version;
+      }
+      return null;
+    } catch {
+      // Fall through to bounded edge regex probe below
+    }
+  }
+
+  // Bounded head+tail probe for extreme synthetic inputs exceeding MAX_FUTURE_PROBE_BYTES
+  const head = rawText.slice(0, FUTURE_PROBE_EDGE_CHARS);
+  const tail =
+    rawText.length > FUTURE_PROBE_EDGE_CHARS ? rawText.slice(-FUTURE_PROBE_EDGE_CHARS) : '';
+  const sample = `${head}\n${tail}`;
+  const formatPattern = new RegExp(`"format"\\s*:\\s*"${expectedFormat}"`);
+  if (!formatPattern.test(sample)) {
+    return null;
+  }
+  const versionMatch = /"version"\s*:\s*(\d+)/.exec(sample);
+  if (!versionMatch) {
+    return null;
+  }
+  const parsedVersion = Number(versionMatch[1]);
+  if (Number.isSafeInteger(parsedVersion) && parsedVersion > currentVersion) {
+    return parsedVersion;
+  }
+  return null;
+}
 
 export interface UserPreset {
   readonly id: string;
@@ -901,6 +952,24 @@ export function parsePresetExportJson(rawText: string): PresetExportParseResult 
 
   const byteSize = getUtf8ByteLength(rawText);
   if (byteSize > MAX_PRESET_JSON_BYTES) {
+    const oversizedFutureVersion = detectFutureVersionInOversizedText(
+      rawText,
+      PRESET_EXPORT_FORMAT,
+      PRESET_EXPORT_VERSION,
+    );
+    if (oversizedFutureVersion !== null) {
+      return {
+        status: 'future-version',
+        detectedVersion: oversizedFutureVersion,
+        issues: [
+          {
+            code: 'UNKNOWN_FUTURE_VERSION',
+            path: 'version',
+            message: `未対応の新しいスキーマバージョン（version: ${oversizedFutureVersion}）です。このバージョンの Gradator 2 ではインポートできません。`,
+          },
+        ],
+      };
+    }
     return {
       status: 'invalid',
       issues: [
@@ -1040,6 +1109,24 @@ export function parseStoredPresetDocumentJson(rawText: string): StoredPresetDocu
 
   const byteSize = getUtf8ByteLength(rawText);
   if (byteSize > MAX_PRESET_JSON_BYTES) {
+    const oversizedFutureVersion = detectFutureVersionInOversizedText(
+      rawText,
+      PRESET_STORAGE_FORMAT,
+      PRESET_STORAGE_VERSION,
+    );
+    if (oversizedFutureVersion !== null) {
+      return {
+        status: 'future-version',
+        detectedVersion: oversizedFutureVersion,
+        issues: [
+          {
+            code: 'UNKNOWN_FUTURE_VERSION',
+            path: 'version',
+            message: `未対応の新しい保存形式（version: ${oversizedFutureVersion}）が検出されました。データ保護のため自動上書き・初期化を停止しています。`,
+          },
+        ],
+      };
+    }
     return {
       status: 'invalid',
       issues: [
@@ -1074,7 +1161,7 @@ export function parseStoredPresetDocumentJson(rawText: string): StoredPresetDocu
 /**
  * Validates a candidate user preset list prior to ANY save operation, enforcing
  * preset count, stop count, gradient validity, and round-trip JSON byte-size
- * compatibility for both `PresetExport` and `StoredPresetDocument`.
+ * compatibility for both exact formatted `PresetExport` and `StoredPresetDocument`.
  */
 export function validateUserPresetsForSave(
   candidatePresets: readonly UserPreset[],
@@ -1087,14 +1174,14 @@ export function validateUserPresetsForSave(
     return { ok: false, issues };
   }
 
-  // Verify JSON export round-trip byte size limit (guarantees export-all can always be re-imported)
+  // Verify exact formatted JSON export round-trip byte size limit (matches serializePresetExport)
   const sampleExport: PresetExport = {
     format: PRESET_EXPORT_FORMAT,
     version: PRESET_EXPORT_VERSION,
-    exportedAt: '9999-12-31T23:59:59.999Z',
+    exportedAt: '9999-12-31T23:59:59.999+00:00',
     presets,
   };
-  const exportBytes = getUtf8ByteLength(JSON.stringify(sampleExport));
+  const exportBytes = getUtf8ByteLength(formatPresetExportDocument(sampleExport));
   if (exportBytes > MAX_PRESET_JSON_BYTES) {
     return {
       ok: false,

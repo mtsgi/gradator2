@@ -63,7 +63,7 @@ import {
   type Rect2D,
 } from './lib/linear-geometry.ts';
 import type { StorageRawSnapshot } from './lib/preset-repository.ts';
-import type { BuiltinPreset, UserPreset } from './lib/preset-schema.ts';
+import { cloneUserPreset, type BuiltinPreset, type UserPreset } from './lib/preset-schema.ts';
 
 type MobileTab = 'gradient' | 'stops' | 'color' | 'css' | 'presets';
 
@@ -706,6 +706,7 @@ const nameDialogState = ref<{
 });
 
 const deleteDialogTarget = ref<UserPreset | null>(null);
+const deleteDialogStaleReconfirm = ref(false);
 const deleteDialogError = ref<string | null>(null);
 const unsavedError = ref<string | null>(null);
 const overwriteConflictError = ref<string | null>(null);
@@ -940,7 +941,8 @@ function handleUnsavedCancel(): void {
 
 function handleRequestDelete(preset: UserPreset): void {
   deleteDialogError.value = null;
-  deleteDialogTarget.value = preset;
+  deleteDialogStaleReconfirm.value = false;
+  deleteDialogTarget.value = cloneUserPreset(preset);
 }
 
 async function handleConfirmDelete(): Promise<void> {
@@ -948,12 +950,19 @@ async function handleConfirmDelete(): Promise<void> {
   if (!target) {
     return;
   }
-  const res = await presetState.deletePreset(target.id);
+  const res = await presetState.deletePreset(target.id, { expectedPreset: target });
   if (!res.ok) {
+    if (res.code === 'EXTERNAL_MODIFIED' && res.externalPreset !== undefined) {
+      deleteDialogTarget.value = cloneUserPreset(res.externalPreset);
+      deleteDialogStaleReconfirm.value = true;
+      deleteDialogError.value = null;
+      return;
+    }
     deleteDialogError.value = res.message;
     return;
   }
   deleteDialogTarget.value = null;
+  deleteDialogStaleReconfirm.value = false;
   deleteDialogError.value = null;
 }
 
@@ -1463,11 +1472,13 @@ async function handleConfirmRecovery(): Promise<void> {
           presetState.activePresetLink.value.source === 'user' &&
           presetState.activePresetLink.value.id === deleteDialogTarget.id
         "
+        :stale-reconfirm="deleteDialogStaleReconfirm"
         :error-message="deleteDialogError"
         @update:open="
           (open) => {
             if (!open) {
               deleteDialogTarget = null;
+              deleteDialogStaleReconfirm = false;
               deleteDialogError = null;
             }
           }

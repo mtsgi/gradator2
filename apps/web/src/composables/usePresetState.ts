@@ -221,7 +221,12 @@ export function usePresetState(options: UsePresetStateOptions) {
     }
     const live = userPresets.value.find((item) => item.id === link.id);
     if (!live) {
+      // Unlink permanently while preserving the canvas model and marking unsaved,
+      // preventing silent re-association if the same preset ID is re-imported later.
+      activePresetLink.value = { source: 'none' };
       activeSourceNotice.value = 'deleted';
+      unsavedExternal.value = true;
+      overwriteConflict.value = null;
       return;
     }
     if (!isSameUserPresetRecord(live, link.loadedPreset)) {
@@ -985,9 +990,13 @@ export function usePresetState(options: UsePresetStateOptions) {
     return { ok: true, preset: saved };
   }
 
-  async function deletePreset(presetId: string): Promise<PresetSimpleResult> {
+  async function deletePreset(
+    presetId: string,
+    deleteOptions?: { readonly expectedPreset?: UserPreset },
+  ): Promise<PresetSimpleResult> {
     const now = getNowIso();
     let notFound = false;
+    let modifiedExternal: UserPreset | null = null;
     let deletedName = '';
 
     const writeRes = await commitPresetMutation({
@@ -1004,6 +1013,18 @@ export function usePresetState(options: UsePresetStateOptions) {
             message: '削除対象のプリセットが見つかりません。',
           };
         }
+        if (
+          deleteOptions?.expectedPreset !== undefined &&
+          !isSameUserPresetRecord(target, deleteOptions.expectedPreset)
+        ) {
+          modifiedExternal = cloneUserPreset(target);
+          return {
+            ok: false,
+            code: 'PRESET_CONFLICT',
+            message:
+              '削除確認の表示後にプリセット内容が更新されたため、削除を中止しました。最新の内容を確認して再選択してください。',
+          };
+        }
         deletedName = target.name;
         return {
           ok: true,
@@ -1013,8 +1034,42 @@ export function usePresetState(options: UsePresetStateOptions) {
     });
 
     if (!writeRes.ok) {
+      if (writeRes.code === 'STORAGE_CONFLICT' && writeRes.latestState !== undefined) {
+        applyStorageReadState(writeRes.latestState, false);
+        const refreshed = userPresets.value.find((item) => item.id === presetId);
+        if (!refreshed) {
+          return {
+            ok: false,
+            code: 'NOT_FOUND',
+            message: '削除対象のプリセットはすでに他タブ等で削除されています。',
+          };
+        }
+        if (
+          deleteOptions?.expectedPreset !== undefined &&
+          !isSameUserPresetRecord(refreshed, deleteOptions.expectedPreset)
+        ) {
+          return {
+            ok: false,
+            code: 'EXTERNAL_MODIFIED',
+            message:
+              '削除確認の表示後に他タブ等でプリセット内容が更新されたため、削除を中止しました。最新の内容を確認して再選択してください。',
+            externalPreset: cloneUserPreset(refreshed),
+          };
+        }
+        return handleWriteFailure(writeRes);
+      }
+
       if (notFound) {
         return { ok: false, code: 'NOT_FOUND', message: '削除対象のプリセットが見つかりません。' };
+      }
+      if (modifiedExternal !== null) {
+        return {
+          ok: false,
+          code: 'EXTERNAL_MODIFIED',
+          message:
+            '削除確認の表示後にプリセット内容が更新されたため、削除を中止しました。最新の内容を確認して再選択してください。',
+          externalPreset: modifiedExternal,
+        };
       }
       return handleWriteFailure(writeRes);
     }

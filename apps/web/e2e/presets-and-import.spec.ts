@@ -228,6 +228,7 @@ test.describe('Preset management, JSON import/export, persistence, and CSS impor
     await page.getByTestId('css-import-save-preset').click();
     await expect(page.getByTestId('css-import-success')).toBeVisible();
     await page.getByTestId('css-import-close').click();
+    await expect(page.getByTestId('css-import-dialog')).toHaveCount(0);
 
     // Capture export JSON via real download event
     const [download] = await Promise.all([
@@ -305,6 +306,7 @@ test.describe('Preset management, JSON import/export, persistence, and CSS impor
     await page.getByTestId(`json-import-conflict-add-new-${existingPreset.id}`).click();
     await expect(page.getByTestId('json-import-confirm')).toBeEnabled();
     await page.getByTestId('json-import-confirm').click();
+    await expect(page.getByTestId('json-import-dialog')).toHaveCount(0);
 
     await expect(page.getByTestId('preset-user-list').locator('> li')).toHaveCount(3);
     await expect(page.getByTestId('preset-user-list')).toContainText('Complex Hint Overwritten');
@@ -426,6 +428,110 @@ test.describe('Preset management, JSON import/export, persistence, and CSS impor
     await page1.getByTestId('overwrite-conflict-confirm').click();
     await expect(page1.getByTestId('overwrite-conflict-dialog')).toHaveCount(0);
     await expect(page1.getByTestId('preset-dirty-badge')).toHaveCount(0);
+
+    await context.close();
+  });
+
+  test('guards delete confirmation against cross-tab edits and unlinks externally deleted active preset even after same-ID re-import', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext();
+    const page1 = await context.newPage();
+    await page1.setViewportSize({ width: 1280, height: 860 });
+    await page1.goto('/');
+
+    // Create a clean saved preset on Tab 1
+    await page1.getByTestId('angle-preset-90').click();
+    await page1.getByTestId('preset-save-new-btn').click();
+    await page1.getByTestId('preset-name-input').fill('CrossTab Guard Target');
+    await page1.getByTestId('preset-name-submit').click();
+    await expect(page1.getByTestId('preset-name-dialog')).toHaveCount(0);
+    await expect(page1.getByTestId('preset-dirty-badge')).toHaveCount(0);
+    await expect(page1.getByTestId('preset-overwrite-btn')).toBeVisible();
+
+    const savedRecord = await page1.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key)!).presets[0],
+      STORAGE_KEY,
+    );
+    const presetId = savedRecord.id as string;
+
+    // Open Tab 2 on My Presets
+    const page2 = await context.newPage();
+    await page2.setViewportSize({ width: 1280, height: 860 });
+    await page2.goto('/');
+    await page2.getByTestId('preset-catalog-tab-user').click();
+    await expect(page2.getByTestId(`preset-name-${presetId}`)).toHaveText('CrossTab Guard Target');
+
+    // Part A: Delete dialog snapshot conflict detection
+    await page1.getByTestId(`preset-delete-${presetId}`).click();
+    await expect(page1.getByTestId('preset-delete-dialog')).toBeVisible();
+    await expect(page1.getByTestId('preset-delete-target-name')).toHaveText(
+      'CrossTab Guard Target',
+    );
+
+    // Tab 2 renames the preset while Tab 1's delete dialog is open
+    await page2.getByTestId(`preset-rename-${presetId}`).click();
+    await page2.getByTestId('preset-name-input').fill('CrossTab Guard Renamed');
+    await page2.getByTestId('preset-name-submit').click();
+    await expect(page2.getByTestId('preset-name-dialog')).toHaveCount(0);
+    await expect(page2.getByTestId(`preset-name-${presetId}`)).toHaveText('CrossTab Guard Renamed');
+
+    // Tab 1 confirms delete -> must NOT delete; must stay open with stale notice & updated name
+    await page1.getByTestId('preset-delete-confirm').click();
+    await expect(page1.getByTestId('preset-delete-dialog')).toBeVisible();
+    await expect(page1.getByTestId('preset-delete-stale-notice')).toBeVisible();
+    await expect(page1.getByTestId('preset-delete-target-name')).toHaveText(
+      'CrossTab Guard Renamed',
+    );
+    expect(
+      await page1.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key)!).presets.length,
+        STORAGE_KEY,
+      ),
+    ).toBe(1);
+
+    // Cancel delete dialog on Tab 1 so preset remains active
+    await page1.getByTestId('preset-delete-cancel').click();
+    await expect(page1.getByTestId('preset-delete-dialog')).toHaveCount(0);
+
+    // Part B: External deletion unlinks active preset, marks unsaved, and prevents same-ID re-link
+    const canvasCssBeforeExternalDelete = await page1.getByTestId('gradient-css').textContent();
+    await page2.getByTestId(`preset-delete-${presetId}`).click();
+    await expect(page2.getByTestId('preset-delete-dialog')).toBeVisible();
+    await page2.getByTestId('preset-delete-confirm').click();
+    await expect(page2.getByTestId('preset-delete-dialog')).toHaveCount(0);
+    await expect(page2.getByTestId(`preset-card-${presetId}`)).toHaveCount(0);
+
+    // Tab 1 keeps canvas intact, marks unsaved, shows deleted notice, and removes overwrite button
+    await expect(page1.getByTestId('gradient-css')).toHaveText(canvasCssBeforeExternalDelete!);
+    await expect(page1.getByTestId('preset-dirty-badge')).toBeVisible();
+    await expect(page1.getByTestId('preset-source-deleted-notice')).toBeVisible();
+    await expect(page1.getByTestId('preset-overwrite-btn')).toHaveCount(0);
+
+    // Re-importing JSON with the exact same preset ID must NOT re-link Tab 1
+    await page1.getByTestId('preset-open-json-import').click();
+    await page1.getByTestId('json-import-textarea').fill(
+      JSON.stringify({
+        format: 'gradator-presets',
+        version: 1,
+        exportedAt: '2026-12-25T13:00:00.000Z',
+        presets: [savedRecord],
+      }),
+    );
+    await expect(page1.getByTestId('json-import-confirm')).toBeEnabled();
+    await page1.getByTestId('json-import-confirm').click();
+    await expect(page1.getByTestId('json-import-dialog')).toHaveCount(0);
+
+    await expect(page1.getByTestId(`preset-card-${presetId}`)).toBeVisible();
+    await expect(page1.getByTestId('preset-overwrite-btn')).toHaveCount(0);
+    await expect(page1.getByTestId('preset-dirty-badge')).toBeVisible();
+    await expect(page1.getByTestId('preset-source-deleted-notice')).toBeVisible();
+
+    // Switching to another preset requires Q5 unsaved confirmation
+    await page1.getByTestId('preset-catalog-tab-builtin').click();
+    await page1.getByTestId('preset-load-builtin:conic-prism-wheel').click();
+    await expect(page1.getByTestId('unsaved-changes-dialog')).toBeVisible();
+    await page1.getByTestId('unsaved-cancel').click();
 
     await context.close();
   });
