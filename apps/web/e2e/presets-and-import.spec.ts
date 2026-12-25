@@ -243,6 +243,7 @@ test.describe('Preset management, JSON import/export, persistence, and CSS impor
     await page.getByTestId('json-import-file-input').setInputFiles(downloadPath!);
     await expect(page.getByTestId('json-import-summary')).toContainText('完全一致スキップ 1');
     await page.getByTestId('json-import-confirm').click();
+    await expect(page.getByTestId('json-import-dialog')).toHaveCount(0);
     await expect(page.getByTestId('gradient-css')).toHaveText(canvasBefore!);
 
     // Read existing preset ID from localStorage to construct a multi-case import JSON
@@ -327,9 +328,14 @@ test.describe('Preset management, JSON import/export, persistence, and CSS impor
     await page1.getByTestId('preset-save-new-btn').click();
     await page1.getByTestId('preset-name-input').fill('Backup Seed 1');
     await page1.getByTestId('preset-name-submit').click();
+    await expect(page1.getByTestId('preset-name-dialog')).toHaveCount(0);
+    await expect(page1.getByTestId('preset-user-list')).toContainText('Backup Seed 1');
 
     await page1.getByTestId('angle-preset-90').click();
+    await expect(page1.getByTestId('preset-dirty-badge')).toBeVisible();
     await page1.getByTestId('preset-overwrite-btn').click();
+    await expect(page1.getByTestId('preset-dirty-badge')).toHaveCount(0);
+    await expect(page1.getByTestId('preset-status-toast')).toContainText('上書き保存しました');
 
     // 1. Corrupt primary -> reload -> verify corrupted banner & non-destructive recovery
     await page1.evaluate((key) => {
@@ -391,6 +397,8 @@ test.describe('Preset management, JSON import/export, persistence, and CSS impor
     await page1.getByTestId('preset-save-new-btn').click();
     await page1.getByTestId('preset-name-input').fill('Shared Preset');
     await page1.getByTestId('preset-name-submit').click();
+    await expect(page1.getByTestId('preset-name-dialog')).toHaveCount(0);
+    await expect(page1.getByTestId('preset-user-list')).toContainText('Shared Preset');
     const sharedId = await page1.evaluate(
       (key) => JSON.parse(localStorage.getItem(key)!).presets[0].id as string,
       STORAGE_KEY,
