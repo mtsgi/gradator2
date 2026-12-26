@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { GradientValidationWarning } from '@gradator/core';
 import type { GradientSerializeError } from '@gradator/css';
-import { Check, CircleAlert, Copy, TriangleAlert } from '@lucide/vue';
+import { Check, CircleAlert, Copy, FileCode2, TriangleAlert } from '@lucide/vue';
 import { ref } from 'vue';
 
 export type CssOutputMode = 'declaration' | 'function';
@@ -20,6 +20,7 @@ defineProps<CssOutputPanelProps>();
 const emit = defineEmits<{
   'update:mode': [mode: CssOutputMode];
   copy: [];
+  'open:css-import': [];
 }>();
 
 const codeRef = ref<HTMLElement | null>(null);
@@ -88,17 +89,29 @@ defineExpose({
         </div>
       </div>
 
-      <button
-        type="button"
-        class="ui-button ui-button--compact ui-button--accent"
-        :disabled="outputText === null || errors.length > 0"
-        data-testid="panel-copy-css"
-        @click="emit('copy')"
-      >
-        <Check v-if="copyStatus === 'copied'" :size="16" class="ui-icon" aria-hidden="true" />
-        <Copy v-else :size="16" class="ui-icon" aria-hidden="true" />
-        <span>{{ copyStatus === 'copied' ? 'コピーしました' : 'CSSをコピー' }}</span>
-      </button>
+      <div class="css-output__actions">
+        <button
+          type="button"
+          class="ui-button ui-button--compact"
+          data-testid="panel-open-css-import"
+          @click="emit('open:css-import')"
+        >
+          <FileCode2 :size="15" class="ui-icon" aria-hidden="true" />
+          <span>CSSインポート</span>
+        </button>
+
+        <button
+          type="button"
+          class="ui-button ui-button--compact ui-button--accent"
+          :disabled="outputText === null || errors.length > 0"
+          data-testid="panel-copy-css"
+          @click="emit('copy')"
+        >
+          <Check v-if="copyStatus === 'copied'" :size="16" class="ui-icon" aria-hidden="true" />
+          <Copy v-else :size="16" class="ui-icon" aria-hidden="true" />
+          <span>{{ copyStatus === 'copied' ? 'コピーしました' : 'CSSをコピー' }}</span>
+        </button>
+      </div>
     </div>
 
     <div v-if="errors.length > 0" class="css-output__errors" role="alert" data-testid="css-errors">
@@ -177,6 +190,13 @@ defineExpose({
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
+}
+
+.css-output__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
 }
 
 .css-output__title {

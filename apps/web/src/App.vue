@@ -5,6 +5,7 @@ import type {
   AngleUnit,
   Color,
   ConicGradient,
+  Gradient,
   GradientKind,
   GradientPosition,
   RadialExtent,
@@ -12,7 +13,7 @@ import type {
   RadialShape,
   RadialSize,
 } from '@gradator/core';
-import { Code2, Layers, Palette, SlidersHorizontal } from '@lucide/vue';
+import { Bookmark, Code2, Layers, Palette, SlidersHorizontal } from '@lucide/vue';
 import { ConfigProvider } from 'reka-ui';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
 import ConicCanvasGuide from './components/editor/ConicCanvasGuide.vue';
@@ -25,6 +26,18 @@ import LinearCanvasGuide from './components/editor/LinearCanvasGuide.vue';
 import RadialCanvasGuide from './components/editor/RadialCanvasGuide.vue';
 import StopList from './components/editor/StopList.vue';
 import StopTrack from './components/editor/StopTrack.vue';
+import CssImportDialog from './components/presets/CssImportDialog.vue';
+import OverwriteConflictDialog from './components/presets/OverwriteConflictDialog.vue';
+import PresetDeleteDialog from './components/presets/PresetDeleteDialog.vue';
+import PresetJsonImportDialog from './components/presets/PresetJsonImportDialog.vue';
+import PresetNameDialog, {
+  type PresetNameDialogMode,
+} from './components/presets/PresetNameDialog.vue';
+import PresetPanel from './components/presets/PresetPanel.vue';
+import StorageRecoveryDialog, {
+  type StorageRecoveryMode,
+} from './components/presets/StorageRecoveryDialog.vue';
+import UnsavedChangesDialog from './components/presets/UnsavedChangesDialog.vue';
 import UiColorEditorPanel, {
   type ColorPickerEventMeta,
 } from './components/ui/UiColorEditorPanel.vue';
@@ -37,6 +50,7 @@ import {
   type RadialFallbackOptions,
   type RadialFallbackPrompt,
 } from './composables/useGradientState.ts';
+import { usePresetState } from './composables/usePresetState.ts';
 import { formatColorCss } from './lib/color-adapter.ts';
 import {
   formatStopPositionText,
@@ -48,8 +62,10 @@ import {
   type CanvasAspectRatio,
   type Rect2D,
 } from './lib/linear-geometry.ts';
+import type { StorageRawSnapshot } from './lib/preset-repository.ts';
+import { cloneUserPreset, type BuiltinPreset, type UserPreset } from './lib/preset-schema.ts';
 
-type MobileTab = 'gradient' | 'stops' | 'color' | 'css';
+type MobileTab = 'gradient' | 'stops' | 'color' | 'css' | 'presets';
 
 const MOBILE_TABS: readonly {
   readonly id: MobileTab;
@@ -60,6 +76,7 @@ const MOBILE_TABS: readonly {
   { id: 'stops', label: 'Stops', icon: Layers },
   { id: 'color', label: '色', icon: Palette },
   { id: 'css', label: 'CSS', icon: Code2 },
+  { id: 'presets', label: 'Presets', icon: Bookmark },
 ];
 
 const KIND_LABELS: Readonly<Record<GradientKind, string>> = {
@@ -85,6 +102,7 @@ const {
   hasOmittedStopPosition,
   selectedStop,
   angleDegrees,
+  replaceGradient,
   commitPending,
   cancelPending,
   setKind,
@@ -655,6 +673,359 @@ async function handleCopyCss(): Promise<void> {
     clearCopyFeedbackSoon(5000);
   }
 }
+
+// Preset management, JSON import/export, localStorage backup/recovery, and CSS import UI
+const presetState = usePresetState({
+  gradient,
+  replaceGradient,
+  beforeCommitEdit: () => {
+    colorEditorRef.value?.flushPending();
+    gestureTracker.runDiscrete(() => commitPending(undefined, 'preset-action'));
+  },
+  afterReplaceGradient: () => {
+    void nextTick(() => {
+      colorEditorRef.value?.resetSession();
+    });
+  },
+});
+
+const nameDialogState = ref<{
+  open: boolean;
+  mode: PresetNameDialogMode;
+  initialName: string;
+  targetPresetId: string | null;
+  errorMessage: string | null;
+  submitting: boolean;
+}>({
+  open: false,
+  mode: 'save-new',
+  initialName: '',
+  targetPresetId: null,
+  errorMessage: null,
+  submitting: false,
+});
+
+const deleteDialogTarget = ref<UserPreset | null>(null);
+const deleteDialogStaleReconfirm = ref(false);
+const deleteDialogError = ref<string | null>(null);
+const unsavedError = ref<string | null>(null);
+const overwriteConflictError = ref<string | null>(null);
+const jsonImportOpen = ref(false);
+const cssImportOpen = ref(false);
+
+const recoveryDialogState = ref<{
+  open: boolean;
+  mode: StorageRecoveryMode;
+  expectedSnapshot: StorageRawSnapshot;
+  staleConflictMessage: string | null;
+  errorMessage: string | null;
+} | null>(null);
+
+function buildDefaultSaveName(): string {
+  const link = presetState.activePresetLink.value;
+  if (link.source === 'builtin' || link.source === 'user') {
+    return `${link.name} (コピー)`;
+  }
+  const kindLabel = KIND_LABELS[gradient.value.kind];
+  return gradient.value.repeating ? `Repeating ${kindLabel} Gradient` : `${kindLabel} Gradient`;
+}
+
+function handleOpenSaveNew(): void {
+  nameDialogState.value = {
+    open: true,
+    mode: 'save-new',
+    initialName: buildDefaultSaveName(),
+    targetPresetId: null,
+    errorMessage: null,
+    submitting: false,
+  };
+}
+
+function handleOpenSaveAs(): void {
+  nameDialogState.value = {
+    open: true,
+    mode: 'save-as',
+    initialName: buildDefaultSaveName(),
+    targetPresetId: null,
+    errorMessage: null,
+    submitting: false,
+  };
+}
+
+function handleOpenRename(preset: UserPreset): void {
+  nameDialogState.value = {
+    open: true,
+    mode: 'rename',
+    initialName: preset.name,
+    targetPresetId: preset.id,
+    errorMessage: null,
+    submitting: false,
+  };
+}
+
+function handleNameDialogOpenChange(open: boolean): void {
+  if (!open) {
+    nameDialogState.value = {
+      ...nameDialogState.value,
+      open: false,
+      errorMessage: null,
+      submitting: false,
+    };
+  }
+}
+
+async function handleNameDialogSubmit(name: string): Promise<void> {
+  nameDialogState.value = {
+    ...nameDialogState.value,
+    submitting: true,
+    errorMessage: null,
+  };
+
+  try {
+    const mode = nameDialogState.value.mode;
+    if (mode === 'rename' && nameDialogState.value.targetPresetId !== null) {
+      const res = await presetState.renamePreset(nameDialogState.value.targetPresetId, name);
+      if (!res.ok) {
+        nameDialogState.value = {
+          ...nameDialogState.value,
+          submitting: false,
+          errorMessage: res.message,
+        };
+        return;
+      }
+      nameDialogState.value = { ...nameDialogState.value, open: false, submitting: false };
+      return;
+    }
+
+    if (mode === 'save-before-load') {
+      const res = await presetState.confirmLoadSaveAndProceed({ mode: 'save-as', name });
+      if (!res.ok) {
+        nameDialogState.value = {
+          ...nameDialogState.value,
+          submitting: false,
+          errorMessage: res.message,
+        };
+        return;
+      }
+      nameDialogState.value = { ...nameDialogState.value, open: false, submitting: false };
+      unsavedError.value = null;
+      return;
+    }
+
+    const res = await presetState.saveAsNewPreset(name);
+    if (!res.ok) {
+      nameDialogState.value = {
+        ...nameDialogState.value,
+        submitting: false,
+        errorMessage: res.message,
+      };
+      return;
+    }
+    nameDialogState.value = { ...nameDialogState.value, open: false, submitting: false };
+  } finally {
+    if (nameDialogState.value.submitting) {
+      nameDialogState.value = { ...nameDialogState.value, submitting: false };
+    }
+  }
+}
+
+async function handleOverwriteActive(): Promise<void> {
+  overwriteConflictError.value = null;
+  await presetState.overwriteActivePreset();
+}
+
+async function handleConfirmOverwriteConflict(): Promise<void> {
+  const conflict = presetState.overwriteConflict.value;
+  if (!conflict) {
+    return;
+  }
+  overwriteConflictError.value = null;
+  if (conflict.forPendingLoad) {
+    const res = await presetState.confirmLoadSaveAndProceed({
+      mode: 'overwrite',
+      confirmedExternalSnapshot: conflict.externalPreset,
+    });
+    if (!res.ok && res.code !== 'EXTERNAL_MODIFIED') {
+      overwriteConflictError.value = res.message;
+    }
+    return;
+  }
+  const res = await presetState.overwriteActivePreset({
+    confirmedExternalSnapshot: conflict.externalPreset,
+  });
+  if (!res.ok && res.code !== 'EXTERNAL_MODIFIED') {
+    overwriteConflictError.value = res.message;
+  }
+}
+
+function handleSaveAsFromOverwriteConflict(): void {
+  const isForPendingLoad = presetState.overwriteConflict.value?.forPendingLoad ?? false;
+  presetState.dismissOverwriteConflict();
+  overwriteConflictError.value = null;
+  nameDialogState.value = {
+    open: true,
+    mode: isForPendingLoad ? 'save-before-load' : 'save-as',
+    initialName: buildDefaultSaveName(),
+    targetPresetId: null,
+    errorMessage: null,
+    submitting: false,
+  };
+}
+
+function handleCancelOverwriteConflict(): void {
+  presetState.dismissOverwriteConflict();
+  overwriteConflictError.value = null;
+}
+
+function handleLoadBuiltinPreset(preset: BuiltinPreset): void {
+  unsavedError.value = null;
+  presetState.requestLoad({ source: 'builtin', preset });
+}
+
+function handleLoadUserPreset(preset: UserPreset): void {
+  unsavedError.value = null;
+  presetState.requestLoad({ source: 'user', preset });
+}
+
+function handleOpenCssGradientInEditor(parsedGradient: Gradient, label: string): void {
+  unsavedError.value = null;
+  cssImportOpen.value = false;
+  presetState.requestLoad({ source: 'css-import', gradient: parsedGradient, label });
+}
+
+async function handleUnsavedSaveAndLoad(): Promise<void> {
+  unsavedError.value = null;
+  const link = presetState.activePresetLink.value;
+  if (link.source === 'user' && !presetState.isActiveSourceDeleted.value) {
+    const res = await presetState.confirmLoadSaveAndProceed({ mode: 'overwrite' });
+    if (!res.ok) {
+      if (res.code === 'EXTERNAL_MODIFIED') {
+        // OverwriteConflictDialog opens automatically with `forPendingLoad: true`
+        return;
+      }
+      if (res.code === 'SOURCE_DELETED') {
+        nameDialogState.value = {
+          open: true,
+          mode: 'save-before-load',
+          initialName: buildDefaultSaveName(),
+          targetPresetId: null,
+          errorMessage: res.message,
+          submitting: false,
+        };
+        return;
+      }
+      unsavedError.value = res.message;
+    }
+    return;
+  }
+
+  nameDialogState.value = {
+    open: true,
+    mode: 'save-before-load',
+    initialName: buildDefaultSaveName(),
+    targetPresetId: null,
+    errorMessage: null,
+    submitting: false,
+  };
+}
+
+function handleUnsavedDiscardAndLoad(): void {
+  unsavedError.value = null;
+  presetState.confirmLoadDiscard();
+}
+
+function handleUnsavedCancel(): void {
+  unsavedError.value = null;
+  presetState.cancelPendingLoad();
+}
+
+function handleRequestDelete(preset: UserPreset): void {
+  deleteDialogError.value = null;
+  deleteDialogStaleReconfirm.value = false;
+  deleteDialogTarget.value = cloneUserPreset(preset);
+}
+
+async function handleConfirmDelete(): Promise<void> {
+  const target = deleteDialogTarget.value;
+  if (!target) {
+    return;
+  }
+  const res = await presetState.deletePreset(target.id, { expectedPreset: target });
+  if (!res.ok) {
+    if (res.code === 'EXTERNAL_MODIFIED' && res.externalPreset !== undefined) {
+      deleteDialogTarget.value = cloneUserPreset(res.externalPreset);
+      deleteDialogStaleReconfirm.value = true;
+      deleteDialogError.value = null;
+      return;
+    }
+    deleteDialogError.value = res.message;
+    return;
+  }
+  deleteDialogTarget.value = null;
+  deleteDialogStaleReconfirm.value = false;
+  deleteDialogError.value = null;
+}
+
+async function handleDuplicatePreset(presetId: string): Promise<void> {
+  await presetState.duplicatePreset(presetId);
+}
+
+async function handleToggleFavorite(presetId: string): Promise<void> {
+  await presetState.toggleFavoritePreset(presetId);
+}
+
+function handleExportAllPresets(): void {
+  presetState.exportUserPresets();
+}
+
+function handleExportSinglePreset(presetId: string): void {
+  presetState.exportUserPresets([presetId]);
+}
+
+function handleExportDraftPreset(): void {
+  presetState.exportCurrentDraftAsJson(buildDefaultSaveName());
+}
+
+function handleOpenRecoveryDialog(mode: StorageRecoveryMode): void {
+  presetState.refreshFromStorage({ isExternal: false });
+  recoveryDialogState.value = {
+    open: true,
+    mode,
+    expectedSnapshot: presetState.storageSnapshot.value,
+    staleConflictMessage: null,
+    errorMessage: null,
+  };
+}
+
+async function handleConfirmRecovery(): Promise<void> {
+  const state = recoveryDialogState.value;
+  if (!state) {
+    return;
+  }
+  const res =
+    state.mode === 'restore-backup'
+      ? await presetState.confirmRestoreFromBackup(state.expectedSnapshot)
+      : await presetState.confirmResetCorruptedStorage(state.expectedSnapshot);
+
+  if (!res.ok) {
+    if (res.code === 'STORAGE_CONFLICT') {
+      recoveryDialogState.value = {
+        ...state,
+        expectedSnapshot: presetState.storageSnapshot.value,
+        staleConflictMessage: res.message,
+        errorMessage: null,
+      };
+      return;
+    }
+    recoveryDialogState.value = {
+      ...state,
+      errorMessage: res.message,
+    };
+    return;
+  }
+
+  recoveryDialogState.value = null;
+}
 </script>
 
 <template>
@@ -809,7 +1180,12 @@ async function handleCopyCss(): Promise<void> {
         </div>
 
         <aside
-          v-show="!isMobileViewport || mobileTab !== 'css'"
+          v-show="
+            !isMobileViewport ||
+            mobileTab === 'gradient' ||
+            mobileTab === 'stops' ||
+            mobileTab === 'color'
+          "
           class="workspace-inspector"
           aria-label="インスペクター"
         >
@@ -933,11 +1309,65 @@ async function handleCopyCss(): Promise<void> {
             :copy-status="copyStatus"
             :copy-message="copyMessage"
             @copy="handleCopyCss"
+            @open:css-import="cssImportOpen = true"
           />
           <p v-if="lastOperationError" class="operation-error" role="alert">
             {{ lastOperationError.code }}: {{ lastOperationError.message }}
           </p>
         </div>
+
+        <aside
+          v-show="!isMobileViewport || mobileTab === 'presets'"
+          id="mobile-panel-presets"
+          :role="isMobileViewport ? 'tabpanel' : undefined"
+          :aria-labelledby="isMobileViewport ? 'mobile-tab-presets' : undefined"
+          class="workspace-presets"
+          aria-label="プリセットパネル"
+        >
+          <PresetPanel
+            v-model:catalog-tab="presetState.catalogTab.value"
+            v-model:search-query="presetState.searchQuery.value"
+            v-model:kind-filter="presetState.kindFilter.value"
+            v-model:favorites-only="presetState.favoritesOnly.value"
+            v-model:sort-order="presetState.sortOrder.value"
+            :builtin-presets="presetState.builtinPresets"
+            :filtered-builtin-presets="presetState.filteredBuiltinPresets.value"
+            :user-presets-count="presetState.userPresets.value.length"
+            :filtered-user-presets="presetState.filteredUserPresets.value"
+            :warnings-by-preset-id="presetState.warningsByPresetId.value"
+            :active-preset-link="presetState.activePresetLink.value"
+            :has-unsaved-changes="presetState.hasUnsavedChanges.value"
+            :can-overwrite-active="presetState.canOverwriteActive.value"
+            :is-active-source-deleted="presetState.isActiveSourceDeleted.value"
+            :active-external-modification="presetState.activeExternalModification.value"
+            :can-persist="presetState.canPersist.value"
+            :storage-state="presetState.storageState.value"
+            :last-write-error="presetState.lastWriteError.value"
+            :external-sync-message="presetState.externalSyncMessage.value"
+            :status-toast="presetState.statusToast.value"
+            @save:new="handleOpenSaveNew"
+            @save:overwrite="handleOverwriteActive"
+            @save:as="handleOpenSaveAs"
+            @open:css-import="cssImportOpen = true"
+            @open:json-import="jsonImportOpen = true"
+            @export:all="handleExportAllPresets"
+            @export:single="handleExportSinglePreset"
+            @load:builtin="handleLoadBuiltinPreset"
+            @load:user="handleLoadUserPreset"
+            @toggle:favorite="handleToggleFavorite"
+            @duplicate:user="handleDuplicatePreset"
+            @rename:user="handleOpenRename"
+            @delete:user="handleRequestDelete"
+            @request:restore-backup="handleOpenRecoveryDialog('restore-backup')"
+            @request:reset-storage="handleOpenRecoveryDialog('reset-storage')"
+            @download:raw="presetState.downloadRawStorageSnapshot($event)"
+            @export:draft="handleExportDraftPreset"
+            @refresh:storage="presetState.refreshFromStorage({ isExternal: false })"
+            @dismiss:write-error="presetState.clearLastWriteError()"
+            @dismiss:external-sync="presetState.dismissExternalSyncMessage()"
+            @dismiss:toast="presetState.clearStatusToast()"
+          />
+        </aside>
       </main>
 
       <UiDialog
@@ -1017,6 +1447,116 @@ async function handleCopyCss(): Promise<void> {
           </div>
         </template>
       </UiDialog>
+
+      <PresetNameDialog
+        :open="nameDialogState.open"
+        :mode="nameDialogState.mode"
+        :initial-name="nameDialogState.initialName"
+        :preview-gradient="
+          nameDialogState.mode === 'rename' && nameDialogState.targetPresetId !== null
+            ? (presetState.userPresets.value.find((p) => p.id === nameDialogState.targetPresetId)
+                ?.gradient ?? gradient)
+            : gradient
+        "
+        :error-message="nameDialogState.errorMessage"
+        :submitting="nameDialogState.submitting"
+        @update:open="handleNameDialogOpenChange"
+        @submit="handleNameDialogSubmit"
+      />
+
+      <PresetDeleteDialog
+        :open="deleteDialogTarget !== null"
+        :preset="deleteDialogTarget"
+        :is-active-preset="
+          deleteDialogTarget !== null &&
+          presetState.activePresetLink.value.source === 'user' &&
+          presetState.activePresetLink.value.id === deleteDialogTarget.id
+        "
+        :stale-reconfirm="deleteDialogStaleReconfirm"
+        :error-message="deleteDialogError"
+        @update:open="
+          (open) => {
+            if (!open) {
+              deleteDialogTarget = null;
+              deleteDialogStaleReconfirm = false;
+              deleteDialogError = null;
+            }
+          }
+        "
+        @confirm="handleConfirmDelete"
+      />
+
+      <UnsavedChangesDialog
+        :open="
+          presetState.pendingLoadRequest.value !== null &&
+          !nameDialogState.open &&
+          presetState.overwriteConflict.value === null
+        "
+        :target="presetState.pendingLoadRequest.value"
+        :can-overwrite-directly="
+          presetState.activePresetLink.value.source === 'user' &&
+          !presetState.isActiveSourceDeleted.value
+        "
+        :active-preset-name="
+          presetState.activePresetLink.value.source === 'user'
+            ? presetState.activePresetLink.value.name
+            : null
+        "
+        :error-message="unsavedError"
+        @update:open="
+          (open) => {
+            if (!open) handleUnsavedCancel();
+          }
+        "
+        @save-and-load="handleUnsavedSaveAndLoad"
+        @discard-and-load="handleUnsavedDiscardAndLoad"
+        @cancel="handleUnsavedCancel"
+      />
+
+      <OverwriteConflictDialog
+        :conflict="presetState.overwriteConflict.value"
+        :error-message="overwriteConflictError"
+        @update:open="
+          (open) => {
+            if (!open) handleCancelOverwriteConflict();
+          }
+        "
+        @confirm-overwrite="handleConfirmOverwriteConflict"
+        @save-as-new="handleSaveAsFromOverwriteConflict"
+        @cancel="handleCancelOverwriteConflict"
+      />
+
+      <PresetJsonImportDialog
+        :open="jsonImportOpen"
+        :can-persist="presetState.canPersist.value"
+        :build-plan="presetState.createImportPlanForParsedPresets"
+        :commit-import="presetState.commitJsonImport"
+        @update:open="jsonImportOpen = $event"
+      />
+
+      <CssImportDialog
+        :open="cssImportOpen"
+        :can-persist="presetState.canPersist.value"
+        :save-as-preset="presetState.saveGradientAsNewPreset"
+        @update:open="cssImportOpen = $event"
+        @open-in-editor="handleOpenCssGradientInEditor"
+      />
+
+      <StorageRecoveryDialog
+        v-if="recoveryDialogState !== null"
+        :open="recoveryDialogState.open"
+        :mode="recoveryDialogState.mode"
+        :storage-state="presetState.storageState.value"
+        :stale-conflict-message="recoveryDialogState.staleConflictMessage"
+        :error-message="recoveryDialogState.errorMessage"
+        @update:open="
+          (open) => {
+            if (!open) recoveryDialogState = null;
+          }
+        "
+        @confirm="handleConfirmRecovery"
+        @download-raw="presetState.downloadRawStorageSnapshot($event)"
+      />
     </div>
   </ConfigProvider>
 </template>
@@ -1032,18 +1572,23 @@ async function handleCopyCss(): Promise<void> {
 .workspace-grid {
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--inspector-width);
+  grid-template-columns: var(--preset-panel-width) minmax(0, 1fr) var(--inspector-width);
   grid-template-rows: auto auto 1fr;
   grid-template-areas:
-    'canvas inspector'
-    'track inspector'
-    'css inspector';
+    'presets canvas inspector'
+    'presets track inspector'
+    'presets css inspector';
   gap: var(--space-md);
   padding: var(--space-md) var(--space-lg) var(--space-lg);
   align-items: start;
   width: 100%;
-  max-width: 1600px;
+  max-width: 1720px;
   margin: 0 auto;
+}
+
+.workspace-presets {
+  grid-area: presets;
+  min-width: 0;
 }
 
 .workspace-canvas {
@@ -1288,7 +1833,7 @@ async function handleCopyCss(): Promise<void> {
   border-color: var(--color-accent-hover);
 }
 
-/* Tablet / intermediate width (640px - 1099px): vertical + 2-column inspector */
+/* Tablet / intermediate width (640px - 1099px): vertical + 2-column inspector + presets */
 @media (max-width: 1099px) {
   .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1297,7 +1842,8 @@ async function handleCopyCss(): Promise<void> {
       'canvas'
       'track'
       'inspector'
-      'css';
+      'css'
+      'presets';
     padding: var(--space-md);
   }
 
@@ -1308,7 +1854,7 @@ async function handleCopyCss(): Promise<void> {
   }
 }
 
-/* Mobile (<640px): Canvas + StopTrack on top, 4-tab panel below */
+/* Mobile (<640px): Canvas + StopTrack on top, 5-tab panel below */
 @media (max-width: 639px) {
   .workspace-grid {
     display: flex;
@@ -1320,7 +1866,7 @@ async function handleCopyCss(): Promise<void> {
 
   .mobile-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 2px;
     padding: 3px;
     background-color: var(--color-surface-subtle);
@@ -1374,7 +1920,8 @@ async function handleCopyCss(): Promise<void> {
 
   .inspector-col-primary,
   .inspector-card,
-  .workspace-css {
+  .workspace-css,
+  .workspace-presets {
     width: 100%;
   }
 }

@@ -1276,4 +1276,54 @@ describe('useGradientState', () => {
     expect(state.reorderStop('stop-1', 'next').ok).toBe(true);
     expect(state.colorStops.value.map((s) => s.id)).toEqual([dupId, 'stop-1', 'stop-2']);
   });
+
+  it('replaceGradient validates before touching pending transactions/selection/caches and resets geometry caches on valid replacement', () => {
+    const state = useGradientState();
+    state.selectStop('stop-2');
+
+    // Customize radial geometry so it is cached in session memory
+    expect(state.setKind('radial').ok).toBe(true);
+    state.setRadialShape('circle', { width: 200, height: 200 });
+    state.setRadialPositionAxisPercent('x', 20, { commit: true });
+    expect(state.setKind('linear').ok).toBe(true);
+
+    // Start a pending live angle edit
+    const live = state.setAngleDegrees(60, { commit: false, operationKey: 'set-angle' });
+    expect(live.ok).toBe(true);
+    expect(state.hasPendingCommit.value).toBe(true);
+    const beforeInvalid = state.gradient.value;
+    const beforeTx = state.activeTransaction.value;
+
+    // Invalid gradient (only 1 stop) MUST fail WITHOUT clearing pendingTransaction, selection, or caches
+    const invalidRes = state.replaceGradient({
+      kind: 'linear',
+      id: 'broken',
+      repeating: false,
+      stops: [createColorStop({ id: 'only', color: srgb(0, 0, 0, 1) })],
+    });
+    expect(invalidRes.ok).toBe(false);
+    expect(state.gradient.value).toBe(beforeInvalid);
+    expect(state.selectedStopId.value).toBe('stop-2');
+    expect(state.hasPendingCommit.value).toBe(true);
+    expect(state.activeTransaction.value).toEqual(beforeTx);
+
+    // Valid replacement clears pending transaction, updates selection safely, and resets radial cache
+    const replacement = createLinearGradient({
+      id: 'loaded-linear',
+      repeating: false,
+      direction: linearAngleDirection(angle(180, 'deg')),
+      stops: [
+        createColorStop({ id: 'new-1', color: srgb(10, 20, 30, 1), position: percentage(0) }),
+        createColorStop({ id: 'new-2', color: srgb(40, 50, 60, 1), position: percentage(100) }),
+      ],
+    });
+    const okRes = state.replaceGradient(replacement);
+    expect(okRes.ok).toBe(true);
+    expect(state.hasPendingCommit.value).toBe(false);
+    expect(state.selectedStopId.value).toBe('new-1');
+
+    // Switching to radial after replacement uses clean default radial geometry (ellipse 50% 50%), NOT prior preset's circle 20%
+    expect(state.setKind('radial').ok).toBe(true);
+    expect(state.serializedCss.value).toContain('ellipse farthest-corner at 50% 50%');
+  });
 });

@@ -200,4 +200,32 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
     expect(pageErrors).toEqual([]);
     expect(failedResponses).toEqual([]);
   });
+
+  test('supports preset save/reload persistence and CSS import under the production subpath', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto(BASE_PATH, { waitUntil: 'networkidle' });
+
+    // Save a preset under subpath and verify persistence after reload
+    await page.getByTestId('angle-preset-90').click();
+    await page.getByTestId('preset-save-new-btn').click();
+    await page.getByTestId('preset-name-input').fill('Pages Subpath Preset');
+    await page.getByTestId('preset-name-submit').click();
+    await expect(page.getByTestId('preset-user-list')).toContainText('Pages Subpath Preset');
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByTestId('preset-catalog-tab-user').click();
+    await expect(page.getByTestId('preset-user-list')).toContainText('Pages Subpath Preset');
+
+    // Import CSS via CSS Import dialog on subpath
+    await page.getByTestId('preset-open-css-import').click();
+    await page
+      .getByTestId('css-import-textarea')
+      .fill('conic-gradient(from 45deg at 50% 50%, #38bdf8 0%, #8b5cf6 100%)');
+    await page.getByTestId('css-import-open-editor').click();
+    await expect(page.getByTestId('gradient-css')).toContainText(
+      'conic-gradient(from 45deg at 50% 50%,',
+    );
+  });
 });
