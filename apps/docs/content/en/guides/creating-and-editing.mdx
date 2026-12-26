@@ -1,0 +1,31 @@
+---
+title: Creating & Editing Gradients
+description: How to use @gradator/core constructors and all 7 immutable editing operations (addStop, removeStop, updateStop, moveStop, duplicateStop, setRepeating, setGradientKind).
+---
+
+All editing operations in `@gradator/core` are pure functions that never throw and return `GradientOperationResult<TGradient>`.
+
+## Seven Immutable Operations [#operations]
+
+- **Stop operations**:
+  - `addStop(gradient, stop, options?)`: Appends or inserts at `index` (validates unique/non-empty ID, integer bounds, and unit compatibility).
+  - `removeStop(gradient, stopId)`: Removes the matching stop (minimum 2-stop enforcement belongs to `validateGradient()`).
+  - `updateStop(gradient, stopId, patch)`: Updates `{ color?, position? }` (`ColorStop` accepts `{ position: undefined }` to omit position; `ColorHint` rejects `color` or `position: undefined`).
+  - `moveStop(gradient, stopId, toIndex)`: Moves a stop inside the `stops` array.
+  - `duplicateStop(gradient, stopId, options)`: Duplicates a stop with an explicit deterministic `id`.
+- **Gradient operations**:
+  - `setRepeating(gradient, repeating)`: Toggles `repeating` (returns the exact input reference on no-op).
+  - `setGradientKind(gradient, kind, options?)`: Converts between gradient kinds or updates geometry on the same kind.
+
+## Geometry & Unit Strategies in `setGradientKind()` [#kind-conversion]
+
+- Only `radial` ↔ `conic` preserves `position` automatically (pass `{ position: undefined }` to clear it).
+- Converting across incompatible stop units (`Length` ↔ `Angle`) fails with `INCOMPATIBLE_STOP_POSITION` by default (`incompatibleStopPosition: 'error'`). Choose an explicit strategy when needed:
+  - `'drop'`: Removes incompatible positions on `ColorStop` and drops incompatible `ColorHint` entries.
+  - `'convert-angle'` (when targeting `'linear'` or `'radial'`): Converts `Angle` to relative `Percentage` using `1 turn = 100%` (relative projection, not a visual equivalence guarantee).
+
+## Shared Example [#example]
+
+<include meta='title="editing-operations.ts"'>../../_examples/editing-operations.ts</include>
+
+See [API Reference: `@gradator/core`](/api-reference/core) for the full list of `GRADIENT_OPERATION_ERROR_CODES`.

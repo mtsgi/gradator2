@@ -1,0 +1,29 @@
+---
+title: Guides
+description: '@gradator/core と @gradator/css を組み合わせた実践ガイド。作成・編集・検証・正規化・CSS シリアライズ・解析・エラー/警告ハンドリングを解説します。'
+---
+
+このセクションでは、アプリケーションやビルドツールへ `@gradator/core` と `@gradator/css` を組み込む際の実践的なパターンを、CI 検証済みの共有サンプル付きで解説します。
+
+## ガイド一覧 [#guide-list]
+
+<CardGroup cols={2}>
+  <Card title="作成と非破壊編集" href="/guides/creating-and-editing">
+    7 つの編集操作 API、Result 型の分岐、setGradientKind の非互換単位戦略。
+  </Card>
+  <Card title="バリデーションと正規化" href="/guides/validation-and-normalization">
+    事前診断 → normalizeGradient のパイプライン、unknown JSON の安全検証。
+  </Card>
+  <Card title="Serializer と Parser" href="/guides/serialization-and-parsing">
+    colorFormat / precision / CSS 宣言、Double-position 展開、span 付き診断と semantic round-trip。
+  </Card>
+  <Card title="コード例集（Examples）" href="/examples">
+    Linear / Radial / Conic・Repeating・混在単位・ColorHint の実例一覧。
+  </Card>
+</CardGroup>
+
+## 推奨パイプライン [#recommended-pipeline]
+
+1. **入力取り込み**: 外部 CSS なら `parseGradient()` / `parseDeclaration()`、外部 JSON なら `JSON.parse()` 後に `validateGradient(unknown)` を実行。
+2. **編集**: 必ず `@gradator/core` の 7 操作を使い、`result.ok && result.gradient !== current` で変更を検出。
+3. **出力**: 必要なら明示的に `normalizeGradient()` を適用したうえで `serializeGradient()` / `serializeDeclaration()` を実行し、`warnings` があればユーザーへ通知。

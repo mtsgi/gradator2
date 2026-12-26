@@ -1,0 +1,82 @@
+---
+title: Compatibility & Constraints
+description: Gradator 2（@gradator/core・@gradator/css v0.1.0）が対応する CSS 構文、未対応構文（UNSUPPORTED_SYNTAX）、警告コード、色空間、ブラウザ・localStorage・AI 静的配信の制約一覧。
+---
+
+Gradator 2 は **CSS Images / CSS Color / CSS Values の全仕様を網羅する汎用 CSS パーサーではありません**。ビジュアルエディタとライブラリで安全かつ決定論的に扱える明確なサブセットに焦点を当て、対象外の構文は暗黙近似せず構造化エラーで明示拒否します。
+
+## パッケージバージョンと公開ステータス [#package-status]
+
+- **対象バージョン**: `@gradator/core@0.1.0` / `@gradator/css@0.1.0`（開発版）
+- **npm 公開状態**: **未公開**（Issue #21 で公開準備予定）。現時点ではリポジトリの npm Workspaces からのみ利用可能です（[Getting Started](/getting-started) 参照）。
+- **ドキュメントバージョン**: 当面は最新版（`0.1.0` 開発版）のみ提供します。
+
+## 対応する CSS 構文 [#supported-css]
+
+| カテゴリ                           | 対応内容                                                                                                                                                                                             |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Gradient 関数（全 6 種）**       | `linear-gradient()`, `radial-gradient()`, `conic-gradient()`, `repeating-linear-gradient()`, `repeating-radial-gradient()`, `repeating-conic-gradient()`（大文字小文字不問、CSS コメント・空白対応） |
+| **Linear 方向**                    | `<angle>`（`deg`, `rad`, `grad`, `turn`）、`to <side-or-corner>`（`to right top` 等は `'top right'` へ意味等価正規化）、省略                                                                         |
+| **Radial 形状・サイズ・位置**      | `circle` / `ellipse` / 省略、4 種 extent（`closest-side`, `farthest-side`, `closest-corner`, `farthest-corner`）、単一 `<length>` 半径、2 軸 `<length-percentage>` 半径、`at <position>`             |
+| **Conic 角度・位置**               | `from <angle>`、`at <position>`、省略                                                                                                                                                                |
+| **中心位置 `<position>`**          | CSS Values 4 の **1 値・2 値・4 値構文**（1 値の省略軸は `center` 補完。Serializer で `edge-offset` を含む場合は 4 値構文へ変換）                                                                    |
+| **単位**                           | 角度: `deg`, `rad`, `grad`, `turn` ／ 長さ: `px`, `em`, `rem`, `vw`, `vh`, `vmin`, `vmax`, `cm`, `mm`, `in`, `pt`, `pc` ／ 百分率: `%` ／ 単位なし `0`（`<length>` → `0px`、`<angle>` → `0deg`）     |
+| **色表記**                         | HEX（3/4/6/8 桁）、CSS Color 4 全 148 名前付き色、`transparent`、`rgb()` / `rgba()`・`hsl()` / `hsla()` の modern（スペース区切り・`/` alpha）および legacy（カンマ区切り）構文                      |
+| **Stop / Hint**                    | 位置あり/省略 `ColorStop`（最低 2 色必要）、`ColorHint`、Double-position Color Stop（例: `red 0% 40%` → 独立した 2 つの `ColorStop` へ展開）                                                         |
+| **CSS 宣言（`parseDeclaration`）** | 安全な ASCII プロパティ名・ベンダープレフィックス（小文字化）・カスタムプロパティ `--*`（大小保持）、末尾 `;` 有無、`!important`（メタ情報として返却し `Gradient` モデルへは追加しない）             |
+
+## 未対応の CSS 構文（明示拒否） [#unsupported-css]
+
+以下は CSS 仕様上妥当であっても現行モデルの対象外であり、`parseGradient()` / `parseDeclaration()` は近似変換を行わず `UNSUPPORTED_SYNTAX`（または `INVALID_VALUE`）で中止します。
+
+| 未対応機能                                   | 具体例                                                                                                    | 振る舞い                              |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| **広色域・高度な色関数**                     | `oklch()`, `oklab()`, `lab()`, `lch()`, `hwb()`, `color()`, `color-mix()`, `light-dark()`                 | `UNSUPPORTED_SYNTAX`                  |
+| **動的・コンテキスト色キーワード**           | `currentColor`, システムカラー, `none`, 相対色構文 `rgb(from ...)`                                        | `UNSUPPORTED_SYNTAX`                  |
+| **Out-of-gamut HSL**                         | `hsl(120 120% 50%)`, `hsl(120 50% 110%)`, `hsl(120 50% -10%)`（CSS Color 4 で parse-time クランプ対象外） | `UNSUPPORTED_SYNTAX`                  |
+| **色補間空間・Hue 補間**                     | `in oklch`, `in srgb`, `in hsl longer hue`                                                                | `UNSUPPORTED_SYNTAX`                  |
+| **単一位置・位置省略の単一 Color Stop**      | `linear-gradient(red)`, `linear-gradient(red 50%)`（現行 Core の 2 Stop 制約）                            | `UNSUPPORTED_SYNTAX`                  |
+| **CSS 数学関数・カスタムプロパティ参照**     | `var(--c)`, `calc(50% + 10px)`, `min()`, `max()`, `clamp()`                                               | `UNSUPPORTED_SYNTAX`                  |
+| **未対応の長さ単位**                         | `ch`, `ex`, `dvh`, `svh`, `lvh`, `cqw`, `cqh` 等                                                          | `UNSUPPORTED_SYNTAX`                  |
+| **ベンダープレフィックス付き Gradient 関数** | `-webkit-linear-gradient(...)`                                                                            | `UNSUPPORTED_SYNTAX`                  |
+| **3 値 `<position>` 構文**                   | `at right 20px center`（`background-position` 固有であり CSS Values 4 `<position>` 仕様外）               | `INVALID_VALUE`                       |
+| **複数レイヤー・複合値・スタイルシート**     | `linear-gradient(...), radial-gradient(...)`、`background: red linear-gradient(...)`、`.a { ... }`        | `UNSUPPORTED_SYNTAX` / `SYNTAX_ERROR` |
+
+## 警告（Warnings）一覧 [#warnings]
+
+警告のみが発生した場合、解析・検証・シリアライズは失敗せず成功結果とともに `warnings` 配列へ構造化して返却されます。
+
+| コード                          | 発生元                     | 内容                                                                                                                |
+| ------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `COLOR_CHANNEL_CLAMPED`         | `@gradator/css` Parser     | CSS Color 4 の parse-time クランプ（`rgb` の R/G/B、全色関数の `alpha`、`hsl` の負の Saturation `s < 0`）を適用した |
+| `UNNORMALIZED_ANGLE`            | `@gradator/core` Validator | Linear 方向角度または Conic 開始角度が `[0, 1周)` 範囲外                                                            |
+| `COLOR_CHANNEL_OUT_OF_RANGE`    | `@gradator/core` Validator | 有限な色チャンネルが初期モデル範囲外（`srgb` `0..255`、`hsl.h` `[0, 360)`、`hsl.s`/`l` `0..100`、`alpha` `0..1`）   |
+| `UNORDERED_STOPS`               | `@gradator/core` Validator | 比較可能な `ColorStop` 位置が先行最大位置より小さい                                                                 |
+| `COLOR_HINT_OUT_OF_RANGE`       | `@gradator/core` Validator | `ColorHint` が比較可能な前後 `ColorStop` の範囲外                                                                   |
+| `DEGENERATE_REPEATING_INTERVAL` | `@gradator/core` Validator | `repeating: true` で CSS Color Stop Fixup 後の繰り返し周期幅が静的に `<= 0` と確定できる                            |
+
+## 入力サイズ・安全性ガード [#safety-limits]
+
+`@gradator/css` の Tokenizer には DoS・無限ループ・スタックオーバーフロー防止の上限があります（超過時は `INPUT_LIMIT_EXCEEDED`）：
+
+- 最大入力長: 262,144 UTF-16 code units（256 KiB 相当）
+- 最大トークン数: 65,536 トークン
+- 最大括弧ネスト深度: 32 階層
+
+## エディタ・ブラウザ・永続化上の制約 [#browser-constraints]
+
+- **描画依存**: プレビュー描画は実ブラウザの CSS エンジンへ委譲しているため、旧ブラウザでの CSS Color 4 モダン構文（`rgb(r g b / a)`）互換性が必要な場合は `colorFormat: 'legacy'` を選択してください。
+- **`localStorage` と 2 キー間原子性**: `apps/web` のプリセット永続化は `gradator2.presets` と 1 世代バックアップ `gradator2.presets.backup` を使用します。`navigator.locks`（Web Locks API）対応ブラウザでは書込を直列化しますが、`localStorage` 自体に複数キー間トランザクションはないため、バックアップ書込後に主キー書込が失敗した場合の完全なハードウェア原子性、および Web Locks 非対応ブラウザでの同時書込競合窓は構造的制約として残ります（詳細は [Editor Guide: Presets & Import](/editor-guide/presets-and-import#storage-constraints) を参照）。
+
+## AI 向け静的配信とホスト境界 [#ai-static-delivery]
+
+このドキュメントサイトは静的ビルド（Blume `output: static`）で以下の AI 向けファイルを生成します。
+
+- `/gradator2/docs/llms.txt` / `/gradator2/docs/llms-full.txt`
+- 各ページの生 Markdown ミラー（`/<route>.md`・`/<route>.mdx`）
+- 静的 JSON API（`/api/docs/pages.json`, `/api/docs/pages/{route}.json`, `/api/docs/navigation.json`）および `/openapi.json`
+- 発見用メタデータ（`/agent-readability.json`, `/skill.md`, `/.well-known/agent-skills/index.json`, `/.well-known/api-catalog`, `/.well-known/ai-catalog.json`, `/.well-known/ard.json`）
+
+:::note
+**サーバー実行環境が必要な機能は対象外です**。ホスト型 MCP サーバー、Ask AI チャットアシスタント、動的検索エンドポイント（`/api/docs/search`）は提供しません。また、GitHub Pages のようなカスタム `_headers` 非対応ホストでは HTTP Content Negotiation（`Accept: text/markdown`）は機能しないため、エージェントは直接 `.md` URL または `llms.txt` / 静的 JSON API を参照してください。
+:::

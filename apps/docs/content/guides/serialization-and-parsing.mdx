@@ -1,0 +1,37 @@
+---
+title: CSS Serializer と Parser・エラー/警告ハンドリング
+description: serializeGradient・serializeDeclaration の色形式や precision 指定、parseGradient・parseDeclaration の Double-position 展開・span 付きエラー・警告・semantic round-trip を解説します。
+---
+
+`@gradator/css` は、モデルから CSS を生成する **Serializer** と、CSS からモデルを構築する **Parser** を対称的な Result API で提供します。
+
+## Serializer（`serializeGradient` / `serializeDeclaration`） [#serializer]
+
+- **既定の精度保持（`precision: null`）**: デフォルトでは数値を丸めず、微小な Stop 差や繰り返し周期、alpha の精度を維持します。指数表記は使用せず `-0` は `0` に統一、単位は常に保持します。`precision`（非負整数）を明示指定した場合のみ丸めを行い、CSS 描画結果が変化し得る点に留意してください。
+- **色形式（`colorFormat`）**: 既定の `'modern'` は `rgb(r g b / a)`・`hsl(h s% l% / a)`、`'legacy'` は `rgba(r, g, b, a)`・`hsla(h, s%, l%, a)` を出力します（`alpha === 1` は省略）。
+- **`GradientPosition` の 4 値変換**: 片軸でも `edge-offset` を含む場合、CSS Values 4 `<position>` 仕様に従い 4 値構文（例: `right 24px top 0%`）へ変換します。
+- **`serializeDeclaration()`**: 既定プロパティは `'background-image'`。カスタムプロパティ（`--*`）や `includeSemicolon: false` を指定でき、不正なオプションは `INVALID_SERIALIZE_OPTION` としてエラー返却します。
+
+### インタラクティブデモ：Serializer オプション [#serializer-demo]
+
+<GradientParamDemo mode="serialize" locale="ja" />
+
+### 共有サンプル：Serializer オプション [#serializer-example]
+
+<include meta='title="serializer-options.ts"'>../_examples/serializer-options.ts</include>
+
+## Parser（`parseGradient` / `parseDeclaration`） [#parser]
+
+- **対応範囲**: 全 6 種の Gradient 関数、単一 CSS 宣言（`property` + `!important` メタデータ）、HEX・148 名前付き色・`transparent`・modern/legacy `rgb`/`hsl`、単位なし `0`、1/2/4 値 `<position>`、Double-position Color Stop（独立した 2 Stop へ展開）。
+- **決定論的 ID 生成**: 既定では `gradient-1`, `stop-1`, `hint-1` のように割り当てます。`options.generateId` でカスタム関数を指定でき、例外や重複 ID も構造化エラーとして安全に捕捉します。
+- **原文位置 `span` と診断分離**:
+  - `isGradientParseError(error)` が `true` の場合は Parser 固有エラーであり、`error.span`（0-based UTF-16 `{ start, end }`）で原文箇所をハイライトできます。
+  - CSS として妥当だが未対応な構文（`oklch()`, `calc()`, `var()`, `in oklch`, 複数レイヤー等）は `UNSUPPORTED_SYNTAX` として構文誤り（`SYNTAX_ERROR`）と明確に区別されます。
+  - CSS Color 4 の parse-time クランプ時は `COLOR_CHANNEL_CLAMPED` warning を発行します。
+- **Semantic Round-Trip**: 原文の空白・コメント・HEX 表記は保持しませんが、`parseGradient(css) -> serializeGradient(g) -> parseGradient(out)` は構造的に冪等です。
+
+### 共有サンプル：Parser とエラー/警告ハンドリング [#parser-example]
+
+<include meta='title="parser-and-diagnostics.ts"'>../_examples/parser-and-diagnostics.ts</include>
+
+ブラウザ上で様々な CSS 文字列や異常系を対話的に試すには [Playground](/playground) を利用してください。

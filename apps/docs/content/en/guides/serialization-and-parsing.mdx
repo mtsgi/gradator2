@@ -1,0 +1,39 @@
+---
+title: CSS Serialization, Parsing & Diagnostics
+description: Using serializeGradient and serializeDeclaration options (colorFormat, precision), plus parseGradient and parseDeclaration double-position expansion, span diagnostics, and semantic round-trips.
+---
+
+`@gradator/css` pairs symmetric, exception-free **Serializer** and **Parser** APIs built directly on `@gradator/core`.
+
+## Serializer (`serializeGradient` / `serializeDeclaration`) [#serializer]
+
+- **Exact precision by default (`precision: null`)**: Numbers are not rounded unless you opt in with a non-negative safe integer `precision`, avoiding accidental collapse of narrow repeating intervals or alpha differences. Scientific notation is never emitted, `-0` normalizes to `0`, and units are always preserved.
+- **Color formatting (`colorFormat`)**: Defaults to `'modern'` (`rgb(r g b / a)`, `hsl(h s% l% / a)`). Switch to `'legacy'` for comma-separated `rgba(...)` / `hsla(...)` output (`alpha === 1` is omitted).
+- **4-value `<position>` emission**: Whenever either axis of `GradientPosition` uses `edge-offset`, the serializer outputs spec-compliant CSS Values 4 four-value syntax (e.g., `right 24px top 0%`).
+- **`serializeDeclaration()`**: Defaults to `property: 'background-image'` and `includeSemicolon: true`. Supports custom properties (`--*`) and reports invalid option combinations as `INVALID_SERIALIZE_OPTION`.
+
+### Interactive Demo: Serializer Options [#serializer-demo]
+
+<GradientParamDemo mode="serialize" locale="en" />
+
+### Shared Example: Serializer Options [#serializer-example]
+
+<include meta='title="serializer-options.ts"'>../../_examples/serializer-options.ts</include>
+
+## Parser (`parseGradient` / `parseDeclaration`) [#parser]
+
+- **Supported input**: All 6 CSS gradient functions, single CSS declarations (`property` + `!important` metadata), HEX / 148 named colors / `transparent` / modern & legacy `rgb`/`hsl`, unitless `0`, 1/2/4-value `<position>`, and double-position color stops (expanded to two `ColorStop` entries).
+- **Deterministic IDs**: Assigns `gradient-1`, `stop-1`, `hint-1`, etc. by default. Custom `options.generateId` callbacks are guarded against thrown errors, empty strings, and duplicate IDs.
+- **Source `span` & diagnostic separation**:
+  - When `isGradientParseError(error)` is `true`, `error.span` (`{ start, end }` 0-based UTF-16 offsets) points directly to the offending source slice.
+  - Valid CSS outside the current scope (`oklch()`, `calc()`, `var()`, `in oklch`, multi-layer values) fails cleanly with `UNSUPPORTED_SYNTAX`, distinct from `SYNTAX_ERROR`.
+  - CSS Color 4 parse-time clamping emits a `COLOR_CHANNEL_CLAMPED` warning without failing the parse.
+- **Semantic round-trip**: Formatting, comments, and HEX spellings are normalized rather than preserved verbatim, while `parseGradient(css) -> serializeGradient(g) -> parseGradient(out)` is structurally idempotent.
+
+### Shared Example: Parser & Diagnostics [#parser-example]
+
+<include meta='title="parser-and-diagnostics.ts"'>
+  ../../_examples/parser-and-diagnostics.ts
+</include>
+
+Try custom inputs and error states live in the [Playground](/playground).
