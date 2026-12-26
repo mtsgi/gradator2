@@ -1,0 +1,82 @@
+---
+title: Compatibility & Constraints
+description: Supported and unsupported CSS gradient syntax, diagnostic warning codes, color spaces, browser and localStorage limits, and static AI delivery scope for Gradator 2 v0.1.0.
+---
+
+Gradator 2 is **not a general-purpose parser for the entire CSS Images / Color / Values specifications**. It focuses on a deterministic, editor-safe subset and explicitly rejects unsupported syntax with structured diagnostics instead of silently approximating values.
+
+## Package Versions & Availability [#package-status]
+
+- **Target versions**: `@gradator/core@0.1.0` and `@gradator/css@0.1.0` (development preview).
+- **npm status**: **Not yet published to npm** (publishing preparation is tracked in Issue #21). Consume packages via the repository workspace (see [Getting Started](/getting-started)).
+- **Docs versioning**: Only the latest development version (`0.1.0`) is published at this time.
+
+## Supported CSS Syntax [#supported-css]
+
+| Category                                  | Supported Features                                                                                                                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Gradient functions (all 6)**            | `linear-gradient()`, `radial-gradient()`, `conic-gradient()`, `repeating-linear-gradient()`, `repeating-radial-gradient()`, `repeating-conic-gradient()` (case-insensitive, CSS comments and whitespace supported) |
+| **Linear direction**                      | `<angle>` (`deg`, `rad`, `grad`, `turn`), `to <side-or-corner>` (reversed diagonals like `to right top` normalize to `'top right'`), or omitted                                                                    |
+| **Radial shape, size, position**          | `circle` / `ellipse` / omitted, all 4 extents (`closest-side`, `farthest-side`, `closest-corner`, `farthest-corner`), single `<length>` radius, two-axis `<length-percentage>` radii, `at <position>`              |
+| **Conic angle & position**                | `from <angle>`, `at <position>`, or omitted                                                                                                                                                                        |
+| **Center `<position>`**                   | CSS Values 4 **1-, 2-, and 4-value syntax** (1-value fills the omitted axis with `center`; serializer emits 4-value form whenever either axis uses `edge-offset`)                                                  |
+| **Units**                                 | Angles: `deg`, `rad`, `grad`, `turn` · Lengths: `px`, `em`, `rem`, `vw`, `vh`, `vmin`, `vmax`, `cm`, `mm`, `in`, `pt`, `pc` · Percentage: `%` · Unitless `0` (`<length>` → `0px`, `<angle>` → `0deg`)              |
+| **Color syntax**                          | 3/4/6/8-digit HEX, all 148 CSS Color 4 named colors, `transparent`, modern (space-separated with `/ alpha`) and legacy (comma-separated) `rgb()`/`rgba()` and `hsl()`/`hsla()`                                     |
+| **Stops & hints**                         | Positioned and unpositioned `ColorStop` (minimum 2 color stops), `ColorHint`, double-position color stops (e.g., `red 0% 40%` expands to two `ColorStop` entries)                                                  |
+| **CSS declarations (`parseDeclaration`)** | Safe ASCII property names, vendor prefixes (lowercased), custom properties `--*` (case preserved), optional trailing `;`, and `!important` (returned as metadata without mutating the `Gradient` model)            |
+
+## Unsupported CSS Syntax (Explicitly Rejected) [#unsupported-css]
+
+The following constructs are outside the current model scope and fail safely with `UNSUPPORTED_SYNTAX` (or `INVALID_VALUE`) rather than being approximated:
+
+| Unsupported Feature                       | Examples                                                                                              | Result Code                           |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| **Wide-gamut & advanced color functions** | `oklch()`, `oklab()`, `lab()`, `lch()`, `hwb()`, `color()`, `color-mix()`, `light-dark()`             | `UNSUPPORTED_SYNTAX`                  |
+| **Dynamic/contextual color keywords**     | `currentColor`, system colors, `none`, relative color syntax `rgb(from ...)`                          | `UNSUPPORTED_SYNTAX`                  |
+| **Out-of-gamut HSL**                      | `hsl(120 120% 50%)`, `hsl(120 50% 110%)`, `hsl(120 50% -10%)` (not parse-time clamped in CSS Color 4) | `UNSUPPORTED_SYNTAX`                  |
+| **Color interpolation spaces**            | `in oklch`, `in srgb`, `in hsl longer hue`                                                            | `UNSUPPORTED_SYNTAX`                  |
+| **Single color stop (0 or 1 position)**   | `linear-gradient(red)`, `linear-gradient(red 50%)` (current Core requires >= 2 color stops)           | `UNSUPPORTED_SYNTAX`                  |
+| **CSS math & custom property lookup**     | `var(--c)`, `calc(50% + 10px)`, `min()`, `max()`, `clamp()`                                           | `UNSUPPORTED_SYNTAX`                  |
+| **Unsupported length units**              | `ch`, `ex`, `dvh`, `svh`, `lvh`, `cqw`, `cqh`, etc.                                                   | `UNSUPPORTED_SYNTAX`                  |
+| **Vendor-prefixed gradient functions**    | `-webkit-linear-gradient(...)`                                                                        | `UNSUPPORTED_SYNTAX`                  |
+| **3-value `<position>` syntax**           | `at right 20px center` (`background-position`-specific, invalid in CSS Values 4 `<position>`)         | `INVALID_VALUE`                       |
+| **Multi-layer backgrounds / rulesets**    | `linear-gradient(...), radial-gradient(...)`, `background: red linear-gradient(...)`, `.a { ... }`    | `UNSUPPORTED_SYNTAX` / `SYNTAX_ERROR` |
+
+## Diagnostic Warnings [#warnings]
+
+When only warnings are present, parsing, validation, and serialization still succeed and include the warnings in the result object:
+
+| Code                            | Source                     | Meaning                                                                                                                            |
+| ------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `COLOR_CHANNEL_CLAMPED`         | `@gradator/css` Parser     | CSS Color 4 parse-time clamping applied (`rgb` R/G/B, `alpha`, or negative HSL saturation `s < 0`)                                 |
+| `UNNORMALIZED_ANGLE`            | `@gradator/core` Validator | Linear direction angle or Conic starting angle lies outside `[0, 1 turn)`                                                          |
+| `COLOR_CHANNEL_OUT_OF_RANGE`    | `@gradator/core` Validator | Finite color channel lies outside initial model bounds (`srgb` `0..255`, `hsl.h` `[0, 360)`, `hsl.s`/`l` `0..100`, `alpha` `0..1`) |
+| `UNORDERED_STOPS`               | `@gradator/core` Validator | Comparable `ColorStop` position is smaller than the preceding maximum                                                              |
+| `COLOR_HINT_OUT_OF_RANGE`       | `@gradator/core` Validator | `ColorHint` falls outside its comparable neighboring `ColorStop` positions                                                         |
+| `DEGENERATE_REPEATING_INTERVAL` | `@gradator/core` Validator | Repeating gradient whose post-fixup repeating interval is statically provable as `<= 0`                                            |
+
+## Parser Safety Limits [#safety-limits]
+
+`@gradator/css` guards against malformed or adversarial inputs (`INPUT_LIMIT_EXCEEDED`):
+
+- Maximum input length: 262,144 UTF-16 code units
+- Maximum token count: 65,536 tokens
+- Maximum parenthesis nesting depth: 32 levels
+
+## Browser & Persistence Constraints [#browser-constraints]
+
+- **Rendering engine**: Previews rely on the browser's native CSS gradient rendering. If you target older engines that do not support CSS Color 4 space-separated syntax (`rgb(r g b / a)`), pass `colorFormat: 'legacy'` to `serializeGradient()`.
+- **`localStorage` and multi-key atomicity**: The visual editor persists user presets in `gradator2.presets` with a 1-generation backup at `gradator2.presets.backup`, serializing writes via `navigator.locks` (Web Locks API) when available. Because `localStorage` has no native multi-key transactions, cross-key atomicity between backup and primary writes and narrow concurrent-write windows in browsers without Web Locks remain structural constraints (see [Editor Guide: Presets & Import](/editor-guide/presets-and-import#storage-constraints)).
+
+## Static AI Delivery & Hosting Boundaries [#ai-static-delivery]
+
+This documentation site builds as static files (Blume `output: static`) and emits:
+
+- `/gradator2/docs/llms.txt` and `/gradator2/docs/llms-full.txt`
+- Per-page raw Markdown mirrors (`/<route>.md`, `/<route>.mdx`)
+- Static JSON API (`/api/docs/pages.json`, `/api/docs/pages/{route}.json`, `/api/docs/navigation.json`) and `/openapi.json`
+- Discovery manifests (`/agent-readability.json`, `/skill.md`, `/.well-known/agent-skills/index.json`, `/.well-known/api-catalog`, `/.well-known/ai-catalog.json`, `/.well-known/ard.json`)
+
+:::note
+**Server-required features are out of scope**: hosted MCP server, Ask AI chat assistant, and live search endpoints (`/api/docs/search`) are not enabled. On static hosts that ignore `_headers` (such as GitHub Pages), HTTP content negotiation (`Accept: text/markdown`) is unavailable; agents should fetch `.md` URLs, `llms.txt`, or the static JSON API directly.
+:::

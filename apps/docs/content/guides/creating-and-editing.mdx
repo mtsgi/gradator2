@@ -1,0 +1,31 @@
+---
+title: 作成と非破壊編集
+description: '@gradator/core の生成ヘルパーと 7 つの非破壊編集操作（addStop・removeStop・updateStop・moveStop・duplicateStop・setRepeating・setGradientKind）の使い方を解説します。'
+---
+
+`@gradator/core` の編集操作はすべて例外を投げない純粋関数であり、`GradientOperationResult<TGradient>` を返します。
+
+## 7 つの編集操作 API [#operations]
+
+- **Stop 操作**:
+  - `addStop(gradient, stop, options?)`: 末尾または指定 `index` へ挿入（重複 ID・不正 ID・範囲外インデックス・非互換位置単位はエラー）
+  - `removeStop(gradient, stopId)`: 指定 `stopId` を削除（2 件未満のチェックは `validateGradient()` の責務）
+  - `updateStop(gradient, stopId, patch)`: `{ color?, position? }` を更新（`ColorStop` は `{ position: undefined }` で位置省略へ変更可能、`ColorHint` への `color` や `position: undefined` はエラー）
+  - `moveStop(gradient, stopId, toIndex)`: `stops` 配列内の並び順を変更
+  - `duplicateStop(gradient, stopId, options)`: 明示指定の新しい `id` で直後または指定 `index` へ複製
+- **Gradient 操作**:
+  - `setRepeating(gradient, repeating)`: `repeating` フラグを切替（同値なら入力参照をそのまま返却）
+  - `setGradientKind(gradient, kind, options?)`: 種別変更または同種別のジオメトリ部分更新
+
+## `setGradientKind()` のジオメトリと単位戦略 [#kind-conversion]
+
+- 意味が一致する `radial` ↔ `conic` 間のみ `position` を引き継ぎます（`{ position: undefined }` で明示解除可能）。
+- `linear` / `radial` ↔ `conic` 間で非互換単位（`Length` ↔ `Angle`）を含む場合、既定（`incompatibleStopPosition: 'error'`）は `INCOMPATIBLE_STOP_POSITION` エラーを返します。
+  - `'drop'`: 非互換な `ColorStop` の位置を省略し、非互換な `ColorHint` を除外。
+  - `'convert-angle'`（変換先が `'linear'` または `'radial'` のみ）: 角度を 1 周 = `100%` として相対 `%` へ換算します（見た目の完全一致を保証するものではありません）。
+
+## 共有サンプル [#example]
+
+<include meta='title="editing-operations.ts"'>../_examples/editing-operations.ts</include>
+
+すべての操作エラーコード（`GRADIENT_OPERATION_ERROR_CODES`）は [API Reference: `@gradator/core`](/api-reference/core) を参照してください。

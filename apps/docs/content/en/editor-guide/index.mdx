@@ -1,0 +1,36 @@
+---
+title: Editor Guide
+description: Workspace layout, responsive Desktop 3-pane and Mobile 5-tab modes, real CSS preview architecture, and keyboard accessibility in the Gradator 2 visual editor.
+---
+
+The Gradator 2 Visual Editor ([Open Editor](https://mtsgi.github.io/gradator2/)) is a static web application built on Vue 3.5 and Reka UI. Rather than duplicating gradient logic in UI code, every state change, validation check, CSS serialization, and CSS import calls `@gradator/core` and `@gradator/css` directly.
+
+![Gradator 2 Linear Editor on Desktop](/images/linear-editor-desktop.png)
+
+## Workspace Layout & Responsive Design [#workspace-layout]
+
+The interface adapts cleanly across three viewport ranges with zero horizontal overflow:
+
+| Breakpoint                          | Layout                                                                                                                                                                                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Desktop (`>= 1100px`)**           | 3-pane studio layout: persistent Preset Panel on the left (`268px`), Interactive Canvas + horizontal Stop Track + live CSS output in the center, and persistent Inspector on the right (`320px`, including the always-visible color editor panel) |
+| **Tablet (`640px–1099px`)**         | Stacked layout with Canvas & Stop Track on top, 2-column settings/color panels below, and the Preset Panel underneath                                                                                                                             |
+| **Mobile (`< 640px`, 375px ready)** | Canvas and horizontal Stop Track remain visible at the top while 5 bottom tabs (`Gradient` / `Stops` / `Color` / `CSS` / `Presets`) switch controls without obscuring the live preview                                                            |
+
+![Mobile 5-Tab Layout (Presets Tab)](/images/presets-mobile.png)
+
+## Real CSS Preview & SVG Guide Separation [#preview-and-guides]
+
+- Both the canvas preview and the horizontal Stop Track apply the exact CSS returned by `serializeGradient()`—the editor has no custom pixel renderer.
+- The SVG layer draws only geometry guides and draggable handles. Toggling guides or switching aspect ratios (`1:1`, `4:3`, `16:9`, `9:16`) never mutates the underlying model or serialized CSS.
+
+## Precision, Keyboard Controls & Accessibility [#accessibility]
+
+- **Friendly drag steps with full numeric precision**: Pointer dragging snaps to convenient increments (`1°` / `Shift 15°`, `1%` / `Shift 5%`, `1px` / `Shift 10px`), while numeric inputs (`UiNumberField`) preserve arbitrary decimals and out-of-range coordinates (such as off-canvas radial centers or negative/over-100% conic stops).
+- **Pointer safety & touch targets**: Interactive controls maintain a `44px` minimum tap target, capture pointers cleanly, and restore pre-drag snapshots on `pointercancel`.
+- **Keyboard & motion support**: All geometry, stop reordering (`↑` / `↓`), color controls, and preset workflows are keyboard-accessible and respect `prefers-reduced-motion: reduce`.
+
+## In This Section [#section-pages]
+
+- [Linear, Radial, Conic, Repeating & Color Editing](/editor-guide/gradient-types)
+- [Presets, JSON Import/Export & CSS Import](/editor-guide/presets-and-import)

@@ -1,0 +1,29 @@
+---
+title: Immutable 編集・構造共有・正規化とバリデーション
+description: 非破壊編集操作の設計、no-op 時の参照同一性、normalizeGradient の sortStops 既定 false の理由、validateGradient(unknown) の error と warning の分離を解説します。
+---
+
+`@gradator/core` では、編集操作・正規化・バリデーションの責務を明確に分離しています。
+
+## Immutable 編集と構造共有 [#immutability]
+
+- 7 つの編集操作（`addStop`, `removeStop`, `updateStop`, `moveStop`, `duplicateStop`, `setRepeating`, `setGradientKind`）は入力モデルや `stops` 配列を一切破壊しません。
+- 変更されない Stop やジオメトリオブジェクトは元の参照を共有（構造共有）します。
+- 正当な操作で値に変化がない場合（no-op）は入力と同一の参照（`result.gradient === input`）を返却します。これにより `result.ok && result.gradient !== current` で差分有無を即座に判定でき、Undo / Redo 履歴管理へ自然に組み込めます。
+- 編集操作は操作上の構造的不変条件（ID 重複・インデックス範囲・パッチの妥当性・種別と単位/形状とサイズの整合性）のみを検証します。必須 Stop 数や範囲外数値などの検証は `validateGradient()` に委ねます。
+
+## `normalizeGradient()` の設計方針 [#normalization]
+
+- **冪等かつ非破壊**: 変更不要時は入力と同一参照を返し、`normalizeGradient(normalizeGradient(g)) === normalizeGradient(g)` が成り立ちます。
+- **角度と色**: 既定（`normalizeAngles: true`, `clampColors: true`）では、Linear 方向角度および Conic 開始角度のみ元の単位を保ったまま `[0, 1周)` へ折り返し、有限な `srgb` / `hsl` チャンネルを初期モデル範囲へ正規化します（Conic Stop 位置は `360deg` や `405deg` の意味を保つため折り返しません）。
+- **`sortStops` の既定が `false` である理由**: CSS Images の Color Stop Fixup は配列を並べ替えず先行最大位置へ引き上げる挙動のため、配列を勝手にソートすると CSS の描画意味が変化します。編集用途で昇順ソートしたい場合のみ `{ sortStops: true }` を明示指定します（省略 position や比較不能単位、`ColorHint` の構文制約・隣接 `ColorStop` ペアを壊す並べ替えは行いません）。
+- **正規化不能な不正値の保持**: `NaN`・`±Infinity`・負の Radial 半径・不正構造は例外を投げずそのまま残し、`validateGradient()` で確実に `error` として検出できるようにします。
+
+## `validateGradient(unknown)` の診断設計 [#validation]
+
+- `validateGradient(gradient: unknown)` は JSON パース結果など信頼できない入力でも例外を投げず、`{ valid, issues, errors, warnings }` を返します。
+- **`error`（`valid: false`）**: モデル構造不正、重複/空 ID、`ColorStop` 2 件未満、`ColorHint` の先頭/末尾/連続配置・位置欠落、`NaN`/`Infinity`、負の Radial 半径、種別と非互換な位置単位など。
+- **`warning`（`valid: true`）**: `UNNORMALIZED_ANGLE`, `COLOR_CHANNEL_OUT_OF_RANGE`, `UNORDERED_STOPS`, `COLOR_HINT_OUT_OF_RANGE`, `DEGENERATE_REPEATING_INTERVAL`。正規化前の警告を得たい場合は、必ず `normalizeGradient()` より前に `validateGradient()` を呼び出してください。
+- `isValidGradient(unknown): boolean` は `validateGradient(input).valid` を返す真偽値ヘルパーです（構造上 `Gradient` 型を満たしても値エラーになり得るため、型ガードではなく `boolean` を返します）。
+
+具体的なコード例は [Guides: Validation & Normalization](/guides/validation-and-normalization) を参照してください。

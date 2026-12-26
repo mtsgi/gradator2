@@ -1,0 +1,37 @@
+---
+title: Linear, Radial, Conic, Repeating & Color Editing
+description: Editing Linear, Radial, Conic, and Repeating gradients in Gradator 2, including Interactive Canvas handles, stop tracks, incompatible unit prompts, and the color editor panel.
+---
+
+The Gradator 2 editor supports all 6 CSS gradient variants (`linear`, `radial`, and `conic`, each with `repeating: true | false`).
+
+## Linear Gradient [#linear-editor]
+
+- **Interactive Canvas**: Displays the CSS Images direction line with square stop handles and an offset circular angle handle outside the 100% endpoint, eliminating handle overlap across all 360° angles and aspect ratios.
+- **Inspector**: Includes an angle dial, 8 directional 45° shortcuts, arbitrary-precision angle input, and a `repeating-linear-gradient` toggle.
+
+## Radial Gradient [#radial-editor]
+
+![Radial Gradient Editor on Desktop](/images/radial-editor-desktop.png)
+
+- **Shape & Size**: Supports `circle` and `ellipse`, all 4 extent keywords (`closest-side`, `farthest-side`, `closest-corner`, `farthest-corner`), and custom radii (single `<length>` for circle, two-axis `<length-percentage>` for ellipse).
+- **Canvas Guides**: Separates the center crosshair (`⊕`), X/Y radius handles, and pinned stop handles below the right-hand gradient ray, applying relative deltas from the drag-start snapshot to prevent jumps.
+- **Unit Safety**: Relative units (`em`, `rem`, `vw`, etc.) and non-`%` stops are never silently converted using guessed pixel sizes.
+
+## Conic Gradient [#conic-editor]
+
+![Conic Gradient Editor on Desktop](/images/conic-editor-desktop.png)
+
+- **Canvas Guides**: Follows CSS Images 4 (`0deg` at top, clockwise) with independent handles for center (`⊕`), starting angle (inner pointer), and stops (outer ring).
+- **Seam Clamping & Unit Preservation**: Canvas dragging unwraps angles smoothly within `[0%, 100%]` while preserving each stop's original unit (`%`, `deg`, `rad`, `grad`, `turn`). Out-of-range stops (`< 0%` or `> 100%`) remain editable in the Stop List without silent wrapping.
+
+## Repeating, Stop Track & Kind Switching [#repeating-and-stops]
+
+- **Repeating Highlight**: Enabling `repeating` highlights the base repeating period without rewriting stop positions.
+- **Stop Editing & Hard Stops**: Add stops from empty track clicks or `+ Add` (copying the active/previous stop's color). Crossing a comparable neighbor atomically updates both position and array order; equal-position hard stops preserve order and can be reordered via `↑` / `↓` (with a 2-color minimum guard).
+- **Kind Switching & Unit Confirmation**: Each kind's latest geometry is cached independently during the session. Switching across incompatible units (`Length` ↔ `Angle`) opens a confirmation dialog listing every affected `ColorStop` and `ColorHint` before atomically applying `setGradientKind()` and `validateGradient()`.
+
+## Persistent Color Panel & Live CSS Output [#color-and-output]
+
+- **Always-Visible Color Editor (`UiColorEditorPanel`)**: Provides a 2D HSV area, Hue and Alpha sliders, HEX input, and explicit `srgb` / `hsl` space switching with per-channel precision preservation.
+- **Live CSS Output**: Toggle between `CSS Declaration` (default `background-image: ...;`) and `Function only`, copy verbatim serializer output with clipboard fallback, and inspect structured error/warning diagnostics.

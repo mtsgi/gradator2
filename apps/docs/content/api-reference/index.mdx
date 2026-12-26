@@ -1,0 +1,40 @@
+---
+title: API Reference
+description: Gradator 2（@gradator/core@0.1.0・@gradator/css@0.1.0）の全公開 API リファレンス。TypeDoc による自動生成シグネチャと日英手書き解説を組み合わせて提供します。
+---
+
+Gradator 2 の公開 API リファレンスは、各パッケージの公開エントリーポイント（`packages/core/src/index.ts`・`packages/css/src/index.ts`）のみを正本として TypeDoc で自動生成した型・シグネチャ情報と、手書きの利用解説・注意事項で構成しています。
+
+## パッケージ別リファレンス [#packages]
+
+<CardGroup cols={2}>
+  <Card title="@gradator/core (v0.1.0)" href="/api-reference/core">
+    Gradient モデル型・生成ヘルパー・型ガード・7 種の非破壊編集操作・正規化・バリデーション API（187
+    公開シンボル）。
+  </Card>
+  <Card title="@gradator/css (v0.1.0)" href="/api-reference/css">
+    CSS Serializer・CSS Parser・Result 型・型ガード・関数名ヘルパー（50 公開シンボル）。
+  </Card>
+</CardGroup>
+
+## 公開対象と内部 API の境界 [#public-boundary]
+
+- **公開対象**: `package.json` の `exports["."]`（ビルド済み `dist/index.mjs` / `dist/index.d.mts`）から re-export されるシンボルのみを対象とします。
+- **非公開（対象外）**: `*-internal.ts` や `packages/css/src/parse-tokenizer.ts` / `parse-color.ts` / `parse-named-colors.ts` / `parse-position.ts` / `parse-stops.ts` / `property-name.ts` などの内部実装モジュール、およびテストフィクスチャは公開 API に含めません。
+
+## 共通 API 規約 [#conventions]
+
+- **例外非送出（Result パターン）**: 編集操作（`GradientOperationResult`）・Serializer（`GradientSerializeResult`）・Parser（`ParseGradientResult` / `ParseDeclarationResult`）はすべて `{ ok: true, ... } | { ok: false, ... }` 形式で結果を返します。
+- **不変性（Immutability）**: 全関数が入力オブジェクトを破壊せず、変更がない場合は同一参照を返却します（`normalizeGradient`・編集操作）。
+
+## 自動生成と整合性検証（メンテナ向け） [#regeneration]
+
+API リファレンスは以下のコマンドで再生成および CI 整合性検証（ビルド済み `.d.mts` との完全一致・内部 API 非混入・差分ゼロ検査）を行います：
+
+```bash
+# TypeDoc から apps/docs/content/_generated/api-*.md と api-manifest.json を再生成
+npm run docs:api:generate
+
+# 公開 .d.mts との漏れ・内部 API 混入・再生成差分を検証
+npm run docs:api:verify
+```

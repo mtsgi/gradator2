@@ -1,0 +1,29 @@
+---
+title: Immutability, Structural Sharing, Normalization & Validation
+description: How @gradator/core separates immutable editing operations, structural sharing, opt-in stop sorting in normalizeGradient, and structured error/warning validation.
+---
+
+`@gradator/core` keeps editing operations, normalization, and validation strictly separated so callers stay in full control of CSS semantics.
+
+## Immutable Editing & Structural Sharing [#immutability]
+
+- All 7 editing operations (`addStop`, `removeStop`, `updateStop`, `moveStop`, `duplicateStop`, `setRepeating`, `setGradientKind`) are pure and never mutate input gradients or `stops` arrays.
+- Unchanged stops and geometry objects share references with the previous snapshot.
+- Valid no-op operations return the exact same object reference (`result.gradient === input`), making change detection (`result.ok && result.gradient !== current`) trivial for Undo/Redo stacks.
+- Operations check structural invariants (duplicate/empty IDs, index bounds, valid patches, unit/geometry compatibility) while deferring semantic checks such as minimum stop count to `validateGradient()`.
+
+## `normalizeGradient()` Design [#normalization]
+
+- **Idempotent & non-destructive**: Returns the original reference on no-op and satisfies `normalizeGradient(normalizeGradient(g)) === normalizeGradient(g)`.
+- **Angles & colors**: By default (`normalizeAngles: true`, `clampColors: true`), wraps Linear direction angles and Conic starting angles into `[0, 1 turn)` while preserving original units, and clamps finite `srgb`/`hsl` channels to initial model bounds. Conic stop positions (such as `360deg` or `405deg`) are intentionally not wrapped.
+- **Why `sortStops` defaults to `false`**: CSS Images Color Stop Fixup raises out-of-order positions to the preceding maximum without reordering the stop list—silently sorting stops changes rendered CSS. Pass `{ sortStops: true }` explicitly when you want editor-oriented sorting of comparable contiguous segments (never crossing omitted positions, incompatible units, or breaking `ColorHint` placement/adjacent `ColorStop` pairs).
+- **Preserves un-normalizable errors**: `NaN`, `±Infinity`, negative radial radii, and malformed structures are left intact without throwing so `validateGradient()` reliably reports them as errors.
+
+## `validateGradient(unknown)` Diagnostics [#validation]
+
+- `validateGradient(gradient: unknown)` accepts untrusted inputs (such as parsed JSON) without throwing and returns `{ valid, issues, errors, warnings }`.
+- **Errors (`valid: false`)**: Structural errors, duplicate/empty IDs, fewer than 2 `ColorStop` entries, invalid `ColorHint` placement or missing position, non-finite numbers, negative radial radii, and incompatible stop units.
+- **Warnings (`valid: true`)**: `UNNORMALIZED_ANGLE`, `COLOR_CHANNEL_OUT_OF_RANGE`, `UNORDERED_STOPS`, `COLOR_HINT_OUT_OF_RANGE`, and `DEGENERATE_REPEATING_INTERVAL`. Call `validateGradient()` _before_ `normalizeGradient()` if you need pre-normalization warnings.
+- `isValidGradient(unknown): boolean` returns `validateGradient(input).valid` as a plain boolean rather than a TypeScript type guard because structurally valid `Gradient` objects can still fail value validation.
+
+See [Guides: Validation & Normalization](/guides/validation-and-normalization) for runnable examples.
