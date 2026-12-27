@@ -5,6 +5,7 @@ import {
   evaluateCssInput,
   evaluateJsonInput,
   formatSpanExcerpt,
+  looksLikeDeclaration,
 } from './playground-engine.ts';
 
 describe('playground-engine', () => {
@@ -113,7 +114,49 @@ describe('playground-engine', () => {
     expect(invalidModel.errors.map((e) => e.code)).toContain('INSUFFICIENT_COLOR_STOPS');
   });
 
-  it('applies optional normalization and invalid serializer option diagnostics cleanly', () => {
+  it('handles CSS comments containing colons or parentheses cleanly in auto parse mode', () => {
+    expect(
+      looksLikeDeclaration('/* note: sunset gradient */ linear-gradient(135deg, red, blue)'),
+    ).toBe(false);
+    const commentedFn = evaluateCssInput(
+      '/* note: sunset */ /* author: team */ linear-gradient(135deg, red 0%, blue 100%)',
+      'auto',
+    );
+    expect(commentedFn.ok).toBe(true);
+    expect(commentedFn.modeUsed).toBe('function');
+    expect(commentedFn.previewCss).toBe(
+      'linear-gradient(135deg, rgb(255 0 0) 0%, rgb(0 0 255) 100%)',
+    );
+
+    expect(
+      looksLikeDeclaration(
+        '/* bg (hero) */ background-image /* (v2) */ : linear-gradient(red, blue);',
+      ),
+    ).toBe(true);
+    const commentedDecl = evaluateCssInput(
+      '/* bg (hero) */ --hero-bg /* (v2) */ : linear-gradient(90deg, red 0%, blue 100%) !important;',
+      'auto',
+    );
+    expect(commentedDecl.ok).toBe(true);
+    expect(commentedDecl.modeUsed).toBe('declaration');
+    expect(commentedDecl.declarationMeta).toEqual({
+      property: '--hero-bg',
+      important: true,
+    });
+
+    const unclosedFn = evaluateCssInput('/* unclosed: linear-gradient(red, blue)', 'auto');
+    expect(unclosedFn.ok).toBe(false);
+    expect(unclosedFn.previewCss).toBeNull();
+    expect(unclosedFn.errors[0]?.code).toBe('SYNTAX_ERROR');
+
+    const unclosedDecl = evaluateCssInput('background-image: /* unclosed (comment', 'auto');
+    expect(unclosedDecl.ok).toBe(false);
+    expect(unclosedDecl.modeUsed).toBe('declaration');
+    expect(unclosedDecl.previewCss).toBeNull();
+    expect(unclosedDecl.errors[0]?.code).toBe('SYNTAX_ERROR');
+  });
+
+  it('applies optional normalization and clears preview/output consistently on serializer errors', () => {
     const normalized = evaluateCssInput(
       'linear-gradient(450deg, rgb(255 0 0) 80%, rgb(0 0 255) 20%)',
       'function',
@@ -128,12 +171,32 @@ describe('playground-engine', () => {
       'linear-gradient(90deg, rgb(0 0 255) 20%, rgb(255 0 0) 80%)',
     );
 
-    const badProperty = evaluateCssInput('linear-gradient(red, blue)', 'function', {
+    const badPropertyCss = evaluateCssInput(
+      'background-image: linear-gradient(red, blue);',
+      'auto',
+      {
+        ...DEFAULT_PLAYGROUND_SETTINGS,
+        asDeclaration: true,
+        property: 'bad property!',
+      },
+    );
+    expect(badPropertyCss.ok).toBe(false);
+    expect(badPropertyCss.previewCss).toBeNull();
+    expect(badPropertyCss.outputCss).toBeNull();
+    expect(badPropertyCss.gradient).toBeNull();
+    expect(badPropertyCss.gradientJson).toBe('');
+    expect(badPropertyCss.declarationMeta).toBeNull();
+    expect(badPropertyCss.errors.map((e) => e.code)).toContain('INVALID_SERIALIZE_OPTION');
+
+    const badPropertyJson = evaluateJsonInput(normalized.gradientJson, {
       ...DEFAULT_PLAYGROUND_SETTINGS,
       asDeclaration: true,
       property: 'bad property!',
     });
-    expect(badProperty.ok).toBe(false);
-    expect(badProperty.errors.map((e) => e.code)).toContain('INVALID_SERIALIZE_OPTION');
+    expect(badPropertyJson.ok).toBe(false);
+    expect(badPropertyJson.previewCss).toBeNull();
+    expect(badPropertyJson.outputCss).toBeNull();
+    expect(badPropertyJson.gradient).toBeNull();
+    expect(badPropertyJson.errors.map((e) => e.code)).toContain('INVALID_SERIALIZE_OPTION');
   });
 });

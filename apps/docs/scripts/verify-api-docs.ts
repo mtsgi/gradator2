@@ -96,6 +96,76 @@ function assertExactExportMatch(
   }
 }
 
+const ANCHOR_FORMAT_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function extractHeadingAnchorsFromMarkdown(markdown: string): string[] {
+  const anchors: string[] = [];
+  for (const match of markdown.matchAll(/^#{1,6}\s+.*?\[#([^\]]+)\]\s*$/gm)) {
+    const anchor = match[1]?.trim();
+    if (anchor) {
+      anchors.push(anchor);
+    }
+  }
+  return anchors;
+}
+
+export function findDuplicateAnchors(anchors: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const anchor of anchors) {
+    const key = anchor.toLowerCase();
+    if (seen.has(key)) {
+      duplicates.add(anchor);
+    } else {
+      seen.add(key);
+    }
+  }
+  return [...duplicates].sort();
+}
+
+function assertUniqueAnchors(
+  packageName: '@gradator/core' | '@gradator/css',
+  markdown: string,
+  manifest: ApiManifest,
+): void {
+  const pkgEntry = manifest.packages.find((pkg) => pkg.packageName === packageName);
+  if (!pkgEntry) {
+    throw new Error(`[docs:api:verify] Missing manifest entry for ${packageName}.`);
+  }
+
+  for (const sym of pkgEntry.symbols) {
+    if (!ANCHOR_FORMAT_PATTERN.test(sym.anchor)) {
+      throw new Error(
+        `[docs:api:verify] Invalid anchor format "${sym.anchor}" for ${packageName}:${sym.name}.`,
+      );
+    }
+  }
+
+  const manifestAnchors = pkgEntry.symbols.map((sym) => sym.anchor);
+  const manifestDuplicates = findDuplicateAnchors(manifestAnchors);
+  if (manifestDuplicates.length > 0) {
+    throw new Error(
+      `[docs:api:verify] Duplicate manifest anchors in ${packageName}: [${manifestDuplicates.join(', ')}]`,
+    );
+  }
+
+  const markdownAnchors = extractHeadingAnchorsFromMarkdown(markdown);
+  const markdownDuplicates = findDuplicateAnchors(markdownAnchors);
+  if (markdownDuplicates.length > 0) {
+    throw new Error(
+      `[docs:api:verify] Duplicate heading anchors in generated Markdown for ${packageName}: [${markdownDuplicates.join(', ')}]`,
+    );
+  }
+
+  const markdownAnchorSet = new Set(markdownAnchors);
+  const missingInMarkdown = manifestAnchors.filter((anchor) => !markdownAnchorSet.has(anchor));
+  if (missingInMarkdown.length > 0) {
+    throw new Error(
+      `[docs:api:verify] Manifest anchors missing from Markdown in ${packageName}: [${missingInMarkdown.join(', ')}]`,
+    );
+  }
+}
+
 function assertFileUpToDate(filePath: string, expected: string, label: string): void {
   if (!existsSync(filePath)) {
     throw new Error(
@@ -116,6 +186,9 @@ function main(): void {
   assertExactExportMatch('@gradator/core', CORE_DTS_PATH, manifest);
   assertExactExportMatch('@gradator/css', CSS_DTS_PATH, manifest);
 
+  assertUniqueAnchors('@gradator/core', coreMarkdown, manifest);
+  assertUniqueAnchors('@gradator/css', cssMarkdown, manifest);
+
   assertFileUpToDate(CORE_MD_PATH, coreMarkdown, 'core API Markdown');
   assertFileUpToDate(CSS_MD_PATH, cssMarkdown, 'css API Markdown');
   assertFileUpToDate(MANIFEST_PATH, manifestJson, 'API manifest JSON');
@@ -123,7 +196,14 @@ function main(): void {
   const summary = manifest.packages
     .map((pkg) => `${pkg.packageName}: ${String(pkg.exportCount)} exports`)
     .join(', ');
-  console.log(`[docs:api:verify] OK (${summary}; 0 missing, 0 internal leaks, 0 drift)`);
+  console.log(
+    `[docs:api:verify] OK (${summary}; 0 missing, 0 internal leaks, 0 duplicate anchors, 0 drift)`,
+  );
 }
 
-main();
+const isDirectExecution =
+  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectExecution) {
+  main();
+}

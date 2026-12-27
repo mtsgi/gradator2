@@ -2,43 +2,43 @@
 
 ### CSS Serializer [#css-css-serializer]
 
-#### `CSS_COLOR_FORMATS` [#css-css-color-formats]
+#### `CSS_COLOR_FORMATS` [#css-const-css-color-formats]
 
 ```ts
 const CSS_COLOR_FORMATS: readonly ["modern", "legacy"];
 ```
 
-#### `CssColorFormat` [#css-css-color-format]
+#### `CssColorFormat` [#css-type-css-color-format]
 
 ```ts
 type CssColorFormat = typeof CSS_COLOR_FORMATS[number];
 ```
 
-#### `DEFAULT_DECLARATION_PROPERTY` [#css-default-declaration-property]
+#### `DEFAULT_DECLARATION_PROPERTY` [#css-const-default-declaration-property]
 
 ```ts
 const DEFAULT_DECLARATION_PROPERTY: "background-image";
 ```
 
-#### `DEFAULT_SERIALIZE_PRECISION` [#css-default-serialize-precision]
+#### `DEFAULT_SERIALIZE_PRECISION` [#css-const-default-serialize-precision]
 
 ```ts
 const DEFAULT_SERIALIZE_PRECISION: null;
 ```
 
-#### `GRADIENT_SERIALIZE_OPTION_ERROR_CODE` [#css-gradient-serialize-option-error-code]
+#### `GRADIENT_SERIALIZE_OPTION_ERROR_CODE` [#css-const-gradient-serialize-option-error-code]
 
 ```ts
 const GRADIENT_SERIALIZE_OPTION_ERROR_CODE: "INVALID_SERIALIZE_OPTION";
 ```
 
-#### `GradientSerializeError` [#css-gradient-serialize-error]
+#### `GradientSerializeError` [#css-type-gradient-serialize-error]
 
 ```ts
 type GradientSerializeError = GradientValidationError | GradientSerializeOptionError;
 ```
 
-#### `GradientSerializeFailure` [#css-gradient-serialize-failure]
+#### `GradientSerializeFailure` [#css-interface-gradient-serialize-failure]
 
 ```ts
 interface GradientSerializeFailure {
@@ -48,7 +48,7 @@ interface GradientSerializeFailure {
 }
 ```
 
-#### `GradientSerializeOptionError` [#css-gradient-serialize-option-error]
+#### `GradientSerializeOptionError` [#css-interface-gradient-serialize-option-error]
 
 ```ts
 interface GradientSerializeOptionError {
@@ -59,19 +59,19 @@ interface GradientSerializeOptionError {
 }
 ```
 
-#### `GradientSerializeOptionErrorCode` [#css-gradient-serialize-option-error-code]
+#### `GradientSerializeOptionErrorCode` [#css-type-gradient-serialize-option-error-code]
 
 ```ts
 type GradientSerializeOptionErrorCode = typeof GRADIENT_SERIALIZE_OPTION_ERROR_CODE;
 ```
 
-#### `GradientSerializeResult` [#css-gradient-serialize-result]
+#### `GradientSerializeResult` [#css-type-gradient-serialize-result]
 
 ```ts
 type GradientSerializeResult = GradientSerializeSuccess | GradientSerializeFailure;
 ```
 
-#### `GradientSerializeSuccess` [#css-gradient-serialize-success]
+#### `GradientSerializeSuccess` [#css-interface-gradient-serialize-success]
 
 ```ts
 interface GradientSerializeSuccess {
@@ -81,7 +81,7 @@ interface GradientSerializeSuccess {
 }
 ```
 
-#### `isGradientSerializeFailure` [#css-is-gradient-serialize-failure]
+#### `isGradientSerializeFailure` [#css-fn-is-gradient-serialize-failure]
 
 ```ts
 function isGradientSerializeFailure(result: GradientSerializeResult): result is GradientSerializeFailure;
@@ -91,7 +91,7 @@ function isGradientSerializeFailure(result: GradientSerializeResult): result is 
 | --- | --- | --- |
 | `result` | `GradientSerializeResult` | No |
 
-#### `isGradientSerializeOptionError` [#css-is-gradient-serialize-option-error]
+#### `isGradientSerializeOptionError` [#css-fn-is-gradient-serialize-option-error]
 
 ```ts
 function isGradientSerializeOptionError(error: GradientSerializeError): error is GradientSerializeOptionError;
@@ -101,7 +101,7 @@ function isGradientSerializeOptionError(error: GradientSerializeError): error is
 | --- | --- | --- |
 | `error` | `GradientSerializeError` | No |
 
-#### `isGradientSerializeSuccess` [#css-is-gradient-serialize-success]
+#### `isGradientSerializeSuccess` [#css-fn-is-gradient-serialize-success]
 
 ```ts
 function isGradientSerializeSuccess(result: GradientSerializeResult): result is GradientSerializeSuccess;
@@ -111,7 +111,7 @@ function isGradientSerializeSuccess(result: GradientSerializeResult): result is 
 | --- | --- | --- |
 | `result` | `GradientSerializeResult` | No |
 
-#### `serializeDeclaration` [#css-serialize-declaration]
+#### `serializeDeclaration` [#css-fn-serialize-declaration]
 
 ```ts
 function serializeDeclaration(gradient: Gradient, options?: SerializeDeclarationOptions): GradientSerializeResult;
@@ -122,7 +122,7 @@ function serializeDeclaration(gradient: Gradient, options?: SerializeDeclaration
 | `gradient` | `Gradient` | No |
 | `options` | `SerializeDeclarationOptions` | Yes |
 
-#### `SerializeDeclarationOptions` [#css-serialize-declaration-options]
+#### `SerializeDeclarationOptions` [#css-interface-serialize-declaration-options]
 
 ```ts
 interface SerializeDeclarationOptions extends SerializeGradientOptions {
@@ -133,7 +133,7 @@ interface SerializeDeclarationOptions extends SerializeGradientOptions {
 }
 ```
 
-#### `serializeGradient` [#css-serialize-gradient]
+#### `serializeGradient` [#css-fn-serialize-gradient]
 
 ```ts
 function serializeGradient(gradient: Gradient, options?: SerializeGradientOptions): GradientSerializeResult;
@@ -144,7 +144,7 @@ function serializeGradient(gradient: Gradient, options?: SerializeGradientOption
 | `gradient` | `Gradient` | No |
 | `options` | `SerializeGradientOptions` | Yes |
 
-#### `SerializeGradientOptions` [#css-serialize-gradient-options]
+#### `SerializeGradientOptions` [#css-interface-serialize-gradient-options]
 
 ```ts
 interface SerializeGradientOptions {
@@ -155,19 +155,19 @@ interface SerializeGradientOptions {
 
 ### CSS Parser [#css-css-parser]
 
-#### `GRADIENT_PARSE_ERROR_CODES` [#css-gradient-parse-error-codes]
+#### `GRADIENT_PARSE_ERROR_CODES` [#css-const-gradient-parse-error-codes]
 
 ```ts
 const GRADIENT_PARSE_ERROR_CODES: readonly ["INVALID_PARSE_INPUT", "INVALID_PARSE_OPTION", "INPUT_LIMIT_EXCEEDED", "SYNTAX_ERROR", "UNSUPPORTED_SYNTAX", "INVALID_VALUE", "INVALID_GENERATED_ID", "DUPLICATE_GENERATED_ID", "ID_GENERATION_FAILED"];
 ```
 
-#### `GRADIENT_PARSE_WARNING_CODES` [#css-gradient-parse-warning-codes]
+#### `GRADIENT_PARSE_WARNING_CODES` [#css-const-gradient-parse-warning-codes]
 
 ```ts
 const GRADIENT_PARSE_WARNING_CODES: readonly ["COLOR_CHANNEL_CLAMPED"];
 ```
 
-#### `GradientParseError` [#css-gradient-parse-error]
+#### `GradientParseError` [#css-interface-gradient-parse-error]
 
 ```ts
 interface GradientParseError {
@@ -179,13 +179,13 @@ interface GradientParseError {
 }
 ```
 
-#### `GradientParseErrorCode` [#css-gradient-parse-error-code]
+#### `GradientParseErrorCode` [#css-type-gradient-parse-error-code]
 
 ```ts
 type GradientParseErrorCode = typeof GRADIENT_PARSE_ERROR_CODES[number];
 ```
 
-#### `GradientParseWarning` [#css-gradient-parse-warning]
+#### `GradientParseWarning` [#css-interface-gradient-parse-warning]
 
 ```ts
 interface GradientParseWarning {
@@ -197,13 +197,13 @@ interface GradientParseWarning {
 }
 ```
 
-#### `GradientParseWarningCode` [#css-gradient-parse-warning-code]
+#### `GradientParseWarningCode` [#css-type-gradient-parse-warning-code]
 
 ```ts
 type GradientParseWarningCode = typeof GRADIENT_PARSE_WARNING_CODES[number];
 ```
 
-#### `isGradientParseError` [#css-is-gradient-parse-error]
+#### `isGradientParseError` [#css-fn-is-gradient-parse-error]
 
 ```ts
 function isGradientParseError(error: ParseError): error is GradientParseError;
@@ -213,7 +213,7 @@ function isGradientParseError(error: ParseError): error is GradientParseError;
 | --- | --- | --- |
 | `error` | `ParseError` | No |
 
-#### `isGradientParseWarning` [#css-is-gradient-parse-warning]
+#### `isGradientParseWarning` [#css-fn-is-gradient-parse-warning]
 
 ```ts
 function isGradientParseWarning(warning: ParseWarning): warning is GradientParseWarning;
@@ -223,7 +223,7 @@ function isGradientParseWarning(warning: ParseWarning): warning is GradientParse
 | --- | --- | --- |
 | `warning` | `ParseWarning` | No |
 
-#### `isParseDeclarationFailure` [#css-is-parse-declaration-failure]
+#### `isParseDeclarationFailure` [#css-fn-is-parse-declaration-failure]
 
 ```ts
 function isParseDeclarationFailure(result: ParseDeclarationResult): result is ParseDeclarationFailure;
@@ -233,7 +233,7 @@ function isParseDeclarationFailure(result: ParseDeclarationResult): result is Pa
 | --- | --- | --- |
 | `result` | `ParseDeclarationResult` | No |
 
-#### `isParseDeclarationSuccess` [#css-is-parse-declaration-success]
+#### `isParseDeclarationSuccess` [#css-fn-is-parse-declaration-success]
 
 ```ts
 function isParseDeclarationSuccess(result: ParseDeclarationResult): result is ParseDeclarationSuccess;
@@ -243,7 +243,7 @@ function isParseDeclarationSuccess(result: ParseDeclarationResult): result is Pa
 | --- | --- | --- |
 | `result` | `ParseDeclarationResult` | No |
 
-#### `isParseGradientFailure` [#css-is-parse-gradient-failure]
+#### `isParseGradientFailure` [#css-fn-is-parse-gradient-failure]
 
 ```ts
 function isParseGradientFailure(result: ParseGradientResult): result is ParseGradientFailure;
@@ -253,7 +253,7 @@ function isParseGradientFailure(result: ParseGradientResult): result is ParseGra
 | --- | --- | --- |
 | `result` | `ParseGradientResult` | No |
 
-#### `isParseGradientSuccess` [#css-is-parse-gradient-success]
+#### `isParseGradientSuccess` [#css-fn-is-parse-gradient-success]
 
 ```ts
 function isParseGradientSuccess(result: ParseGradientResult): result is ParseGradientSuccess;
@@ -263,13 +263,13 @@ function isParseGradientSuccess(result: ParseGradientResult): result is ParseGra
 | --- | --- | --- |
 | `result` | `ParseGradientResult` | No |
 
-#### `PARSE_ID_KINDS` [#css-parse-id-kinds]
+#### `PARSE_ID_KINDS` [#css-const-parse-id-kinds]
 
 ```ts
 const PARSE_ID_KINDS: readonly ["gradient", "stop", "hint"];
 ```
 
-#### `parseDeclaration` [#css-parse-declaration]
+#### `parseDeclaration` [#css-fn-parse-declaration]
 
 ```ts
 function parseDeclaration(source: string, options?: ParseOptions): ParseDeclarationResult;
@@ -280,7 +280,7 @@ function parseDeclaration(source: string, options?: ParseOptions): ParseDeclarat
 | `source` | `string` | No |
 | `options` | `ParseOptions` | Yes |
 
-#### `ParseDeclarationFailure` [#css-parse-declaration-failure]
+#### `ParseDeclarationFailure` [#css-interface-parse-declaration-failure]
 
 ```ts
 interface ParseDeclarationFailure {
@@ -290,13 +290,13 @@ interface ParseDeclarationFailure {
 }
 ```
 
-#### `ParseDeclarationResult` [#css-parse-declaration-result]
+#### `ParseDeclarationResult` [#css-type-parse-declaration-result]
 
 ```ts
 type ParseDeclarationResult = ParseDeclarationSuccess | ParseDeclarationFailure;
 ```
 
-#### `ParseDeclarationSuccess` [#css-parse-declaration-success]
+#### `ParseDeclarationSuccess` [#css-interface-parse-declaration-success]
 
 ```ts
 interface ParseDeclarationSuccess {
@@ -308,13 +308,13 @@ interface ParseDeclarationSuccess {
 }
 ```
 
-#### `ParseError` [#css-parse-error]
+#### `ParseError` [#css-type-parse-error]
 
 ```ts
 type ParseError = GradientParseError | GradientValidationError;
 ```
 
-#### `parseGradient` [#css-parse-gradient]
+#### `parseGradient` [#css-fn-parse-gradient]
 
 ```ts
 function parseGradient(source: string, options?: ParseOptions): ParseGradientResult;
@@ -325,7 +325,7 @@ function parseGradient(source: string, options?: ParseOptions): ParseGradientRes
 | `source` | `string` | No |
 | `options` | `ParseOptions` | Yes |
 
-#### `ParseGradientFailure` [#css-parse-gradient-failure]
+#### `ParseGradientFailure` [#css-interface-parse-gradient-failure]
 
 ```ts
 interface ParseGradientFailure {
@@ -335,13 +335,13 @@ interface ParseGradientFailure {
 }
 ```
 
-#### `ParseGradientResult` [#css-parse-gradient-result]
+#### `ParseGradientResult` [#css-type-parse-gradient-result]
 
 ```ts
 type ParseGradientResult = ParseGradientSuccess | ParseGradientFailure;
 ```
 
-#### `ParseGradientSuccess` [#css-parse-gradient-success]
+#### `ParseGradientSuccess` [#css-interface-parse-gradient-success]
 
 ```ts
 interface ParseGradientSuccess {
@@ -351,7 +351,7 @@ interface ParseGradientSuccess {
 }
 ```
 
-#### `ParseIdContext` [#css-parse-id-context]
+#### `ParseIdContext` [#css-interface-parse-id-context]
 
 ```ts
 interface ParseIdContext {
@@ -361,19 +361,19 @@ interface ParseIdContext {
 }
 ```
 
-#### `ParseIdGenerator` [#css-parse-id-generator]
+#### `ParseIdGenerator` [#css-type-parse-id-generator]
 
 ```ts
 type ParseIdGenerator = (context: ParseIdContext) => string;
 ```
 
-#### `ParseIdKind` [#css-parse-id-kind]
+#### `ParseIdKind` [#css-type-parse-id-kind]
 
 ```ts
 type ParseIdKind = typeof PARSE_ID_KINDS[number];
 ```
 
-#### `ParseOptions` [#css-parse-options]
+#### `ParseOptions` [#css-interface-parse-options]
 
 ```ts
 interface ParseOptions {
@@ -381,7 +381,7 @@ interface ParseOptions {
 }
 ```
 
-#### `ParseSourceSpan` [#css-parse-source-span]
+#### `ParseSourceSpan` [#css-interface-parse-source-span]
 
 ```ts
 interface ParseSourceSpan {
@@ -390,7 +390,7 @@ interface ParseSourceSpan {
 }
 ```
 
-#### `ParseWarning` [#css-parse-warning]
+#### `ParseWarning` [#css-type-parse-warning]
 
 ```ts
 type ParseWarning = GradientParseWarning | GradientValidationWarning;
@@ -398,7 +398,7 @@ type ParseWarning = GradientParseWarning | GradientValidationWarning;
 
 ### Helpers & Package Metadata [#css-helpers-and-metadata]
 
-#### `CssPackageInfo` [#css-css-package-info]
+#### `CssPackageInfo` [#css-interface-css-package-info]
 
 ```ts
 interface CssPackageInfo {
@@ -409,7 +409,7 @@ interface CssPackageInfo {
 }
 ```
 
-#### `formatGradientFunctionName` [#css-format-gradient-function-name]
+#### `formatGradientFunctionName` [#css-fn-format-gradient-function-name]
 
 ```ts
 function formatGradientFunctionName(kind: "linear" | "radial" | "conic", repeating: boolean): string;
@@ -420,13 +420,13 @@ function formatGradientFunctionName(kind: "linear" | "radial" | "conic", repeati
 | `kind` | `"linear" \| "radial" \| "conic"` | No |
 | `repeating` | `boolean` | No |
 
-#### `getCssPackageInfo` [#css-get-css-package-info]
+#### `getCssPackageInfo` [#css-fn-get-css-package-info]
 
 ```ts
 function getCssPackageInfo(): CssPackageInfo;
 ```
 
-#### `GRADATOR_CSS_VERSION` [#css-gradator-css-version]
+#### `GRADATOR_CSS_VERSION` [#css-const-gradator-css-version]
 
 ```ts
 const GRADATOR_CSS_VERSION: "0.1.0";

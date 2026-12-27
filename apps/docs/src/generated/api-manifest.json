@@ -10,1123 +10,1123 @@
           "name": "addStop",
           "kind": "function",
           "sourceFile": "stop-operations.ts",
-          "anchor": "core-add-stop"
+          "anchor": "core-fn-add-stop"
         },
         {
           "name": "AddStopOptions",
           "kind": "interface",
           "sourceFile": "stop-operations.ts",
-          "anchor": "core-add-stop-options"
+          "anchor": "core-interface-add-stop-options"
         },
         {
           "name": "angle",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-angle"
+          "anchor": "core-fn-angle"
         },
         {
           "name": "Angle",
           "kind": "interface",
           "sourceFile": "units.ts",
-          "anchor": "core-angle"
+          "anchor": "core-interface-angle"
         },
         {
           "name": "ANGLE_UNITS",
           "kind": "variable",
           "sourceFile": "units.ts",
-          "anchor": "core-angle-units"
+          "anchor": "core-const-angle-units"
         },
         {
           "name": "AnglePercentage",
           "kind": "type",
           "sourceFile": "units.ts",
-          "anchor": "core-angle-percentage"
+          "anchor": "core-type-angle-percentage"
         },
         {
           "name": "AngleUnit",
           "kind": "type",
           "sourceFile": "units.ts",
-          "anchor": "core-angle-unit"
+          "anchor": "core-type-angle-unit"
         },
         {
           "name": "CircleRadialGradient",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-circle-radial-gradient"
+          "anchor": "core-interface-circle-radial-gradient"
         },
         {
           "name": "circleRadialRadiusSize",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-circle-radial-radius-size"
+          "anchor": "core-fn-circle-radial-radius-size"
         },
         {
           "name": "CircleRadialRadiusSize",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-circle-radial-radius-size"
+          "anchor": "core-interface-circle-radial-radius-size"
         },
         {
           "name": "CircleRadialSize",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-circle-radial-size"
+          "anchor": "core-type-circle-radial-size"
         },
         {
           "name": "Color",
           "kind": "type",
           "sourceFile": "color.ts",
-          "anchor": "core-color"
+          "anchor": "core-type-color"
         },
         {
           "name": "COLOR_SPACES",
           "kind": "variable",
           "sourceFile": "color.ts",
-          "anchor": "core-color-spaces"
+          "anchor": "core-const-color-spaces"
         },
         {
           "name": "ColorHint",
           "kind": "interface",
           "sourceFile": "stop.ts",
-          "anchor": "core-color-hint"
+          "anchor": "core-interface-color-hint"
         },
         {
           "name": "ColorSpace",
           "kind": "type",
           "sourceFile": "color.ts",
-          "anchor": "core-color-space"
+          "anchor": "core-type-color-space"
         },
         {
           "name": "ColorStop",
           "kind": "interface",
           "sourceFile": "stop.ts",
-          "anchor": "core-color-stop"
+          "anchor": "core-interface-color-stop"
         },
         {
           "name": "ConicGradient",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-conic-gradient"
+          "anchor": "core-interface-conic-gradient"
         },
         {
           "name": "ConicGradientStop",
           "kind": "type",
           "sourceFile": "stop.ts",
-          "anchor": "core-conic-gradient-stop"
+          "anchor": "core-type-conic-gradient-stop"
         },
         {
           "name": "ConicIncompatibleStopStrategy",
           "kind": "type",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-conic-incompatible-stop-strategy"
+          "anchor": "core-type-conic-incompatible-stop-strategy"
         },
         {
           "name": "CorePackageInfo",
           "kind": "interface",
           "sourceFile": "index.ts",
-          "anchor": "core-core-package-info"
+          "anchor": "core-interface-core-package-info"
         },
         {
           "name": "CreateCircleRadialGradientInput",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-create-circle-radial-gradient-input"
+          "anchor": "core-interface-create-circle-radial-gradient-input"
         },
         {
           "name": "createColorHint",
           "kind": "function",
           "sourceFile": "stop.ts",
-          "anchor": "core-create-color-hint"
+          "anchor": "core-fn-create-color-hint"
         },
         {
           "name": "CreateColorHintInput",
           "kind": "interface",
           "sourceFile": "stop.ts",
-          "anchor": "core-create-color-hint-input"
+          "anchor": "core-interface-create-color-hint-input"
         },
         {
           "name": "createColorStop",
           "kind": "function",
           "sourceFile": "stop.ts",
-          "anchor": "core-create-color-stop"
+          "anchor": "core-fn-create-color-stop"
         },
         {
           "name": "CreateColorStopInput",
           "kind": "type",
           "sourceFile": "stop.ts",
-          "anchor": "core-create-color-stop-input"
+          "anchor": "core-type-create-color-stop-input"
         },
         {
           "name": "CreateColorStopWithoutPositionInput",
           "kind": "interface",
           "sourceFile": "stop.ts",
-          "anchor": "core-create-color-stop-without-position-input"
+          "anchor": "core-interface-create-color-stop-without-position-input"
         },
         {
           "name": "CreateColorStopWithPositionInput",
           "kind": "interface",
           "sourceFile": "stop.ts",
-          "anchor": "core-create-color-stop-with-position-input"
+          "anchor": "core-interface-create-color-stop-with-position-input"
         },
         {
           "name": "createConicGradient",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-create-conic-gradient"
+          "anchor": "core-fn-create-conic-gradient"
         },
         {
           "name": "CreateConicGradientInput",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-create-conic-gradient-input"
+          "anchor": "core-interface-create-conic-gradient-input"
         },
         {
           "name": "CreateEllipseRadialGradientInput",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-create-ellipse-radial-gradient-input"
+          "anchor": "core-interface-create-ellipse-radial-gradient-input"
         },
         {
           "name": "createLinearGradient",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-create-linear-gradient"
+          "anchor": "core-fn-create-linear-gradient"
         },
         {
           "name": "CreateLinearGradientInput",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-create-linear-gradient-input"
+          "anchor": "core-interface-create-linear-gradient-input"
         },
         {
           "name": "createRadialGradient",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-create-radial-gradient"
+          "anchor": "core-fn-create-radial-gradient"
         },
         {
           "name": "CreateRadialGradientBaseInput",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-create-radial-gradient-base-input"
+          "anchor": "core-interface-create-radial-gradient-base-input"
         },
         {
           "name": "CreateRadialGradientInput",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-create-radial-gradient-input"
+          "anchor": "core-type-create-radial-gradient-input"
         },
         {
           "name": "CreateUnspecifiedShapeRadialGradientInput",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-create-unspecified-shape-radial-gradient-input"
+          "anchor": "core-interface-create-unspecified-shape-radial-gradient-input"
         },
         {
           "name": "duplicateStop",
           "kind": "function",
           "sourceFile": "stop-operations.ts",
-          "anchor": "core-duplicate-stop"
+          "anchor": "core-fn-duplicate-stop"
         },
         {
           "name": "DuplicateStopOptions",
           "kind": "interface",
           "sourceFile": "stop-operations.ts",
-          "anchor": "core-duplicate-stop-options"
+          "anchor": "core-interface-duplicate-stop-options"
         },
         {
           "name": "EllipseRadialGradient",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-ellipse-radial-gradient"
+          "anchor": "core-interface-ellipse-radial-gradient"
         },
         {
           "name": "ellipseRadialRadiiSize",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-ellipse-radial-radii-size"
+          "anchor": "core-fn-ellipse-radial-radii-size"
         },
         {
           "name": "EllipseRadialRadiiSize",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-ellipse-radial-radii-size"
+          "anchor": "core-interface-ellipse-radial-radii-size"
         },
         {
           "name": "EllipseRadialSize",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-ellipse-radial-size"
+          "anchor": "core-type-ellipse-radial-size"
         },
         {
           "name": "getCorePackageInfo",
           "kind": "function",
           "sourceFile": "index.ts",
-          "anchor": "core-get-core-package-info"
+          "anchor": "core-fn-get-core-package-info"
         },
         {
           "name": "GRADATOR_CORE_VERSION",
           "kind": "variable",
           "sourceFile": "index.ts",
-          "anchor": "core-gradator-core-version"
+          "anchor": "core-const-gradator-core-version"
         },
         {
           "name": "Gradient",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-gradient"
+          "anchor": "core-type-gradient"
         },
         {
           "name": "GRADIENT_KINDS",
           "kind": "variable",
           "sourceFile": "gradient.ts",
-          "anchor": "core-gradient-kinds"
+          "anchor": "core-const-gradient-kinds"
         },
         {
           "name": "GRADIENT_OPERATION_ERROR_CODES",
           "kind": "variable",
           "sourceFile": "operation-result.ts",
-          "anchor": "core-gradient-operation-error-codes"
+          "anchor": "core-const-gradient-operation-error-codes"
         },
         {
           "name": "GRADIENT_STOP_KINDS",
           "kind": "variable",
           "sourceFile": "stop.ts",
-          "anchor": "core-gradient-stop-kinds"
+          "anchor": "core-const-gradient-stop-kinds"
         },
         {
           "name": "GRADIENT_VALIDATION_CODES",
           "kind": "variable",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-codes"
+          "anchor": "core-const-gradient-validation-codes"
         },
         {
           "name": "GRADIENT_VALIDATION_ERROR_CODES",
           "kind": "variable",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-error-codes"
+          "anchor": "core-const-gradient-validation-error-codes"
         },
         {
           "name": "GRADIENT_VALIDATION_SEVERITIES",
           "kind": "variable",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-severities"
+          "anchor": "core-const-gradient-validation-severities"
         },
         {
           "name": "GRADIENT_VALIDATION_WARNING_CODES",
           "kind": "variable",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-warning-codes"
+          "anchor": "core-const-gradient-validation-warning-codes"
         },
         {
           "name": "GradientBase",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-gradient-base"
+          "anchor": "core-interface-gradient-base"
         },
         {
           "name": "GradientByKind",
           "kind": "type",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-gradient-by-kind"
+          "anchor": "core-type-gradient-by-kind"
         },
         {
           "name": "GradientKind",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-gradient-kind"
+          "anchor": "core-type-gradient-kind"
         },
         {
           "name": "GradientOperationError",
           "kind": "interface",
           "sourceFile": "operation-result.ts",
-          "anchor": "core-gradient-operation-error"
+          "anchor": "core-interface-gradient-operation-error"
         },
         {
           "name": "GradientOperationErrorCode",
           "kind": "type",
           "sourceFile": "operation-result.ts",
-          "anchor": "core-gradient-operation-error-code"
+          "anchor": "core-type-gradient-operation-error-code"
         },
         {
           "name": "GradientOperationFailure",
           "kind": "interface",
           "sourceFile": "operation-result.ts",
-          "anchor": "core-gradient-operation-failure"
+          "anchor": "core-interface-gradient-operation-failure"
         },
         {
           "name": "GradientOperationResult",
           "kind": "type",
           "sourceFile": "operation-result.ts",
-          "anchor": "core-gradient-operation-result"
+          "anchor": "core-type-gradient-operation-result"
         },
         {
           "name": "GradientOperationSuccess",
           "kind": "interface",
           "sourceFile": "operation-result.ts",
-          "anchor": "core-gradient-operation-success"
+          "anchor": "core-interface-gradient-operation-success"
         },
         {
           "name": "gradientPosition",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-gradient-position"
+          "anchor": "core-fn-gradient-position"
         },
         {
           "name": "GradientPosition",
           "kind": "interface",
           "sourceFile": "position.ts",
-          "anchor": "core-gradient-position"
+          "anchor": "core-interface-gradient-position"
         },
         {
           "name": "GradientStop",
           "kind": "type",
           "sourceFile": "stop.ts",
-          "anchor": "core-gradient-stop"
+          "anchor": "core-type-gradient-stop"
         },
         {
           "name": "GradientStopKind",
           "kind": "type",
           "sourceFile": "stop.ts",
-          "anchor": "core-gradient-stop-kind"
+          "anchor": "core-type-gradient-stop-kind"
         },
         {
           "name": "GradientStopOf",
           "kind": "type",
           "sourceFile": "stop-operations.ts",
-          "anchor": "core-gradient-stop-of"
+          "anchor": "core-type-gradient-stop-of"
         },
         {
           "name": "GradientStopPatch",
           "kind": "interface",
           "sourceFile": "stop-operations.ts",
-          "anchor": "core-gradient-stop-patch"
+          "anchor": "core-interface-gradient-stop-patch"
         },
         {
           "name": "GradientValidationCode",
           "kind": "type",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-code"
+          "anchor": "core-type-gradient-validation-code"
         },
         {
           "name": "GradientValidationError",
           "kind": "interface",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-error"
+          "anchor": "core-interface-gradient-validation-error"
         },
         {
           "name": "GradientValidationErrorCode",
           "kind": "type",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-error-code"
+          "anchor": "core-type-gradient-validation-error-code"
         },
         {
           "name": "GradientValidationIssue",
           "kind": "type",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-issue"
+          "anchor": "core-type-gradient-validation-issue"
         },
         {
           "name": "GradientValidationIssueBase",
           "kind": "interface",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-issue-base"
+          "anchor": "core-interface-gradient-validation-issue-base"
         },
         {
           "name": "GradientValidationResult",
           "kind": "interface",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-result"
+          "anchor": "core-interface-gradient-validation-result"
         },
         {
           "name": "GradientValidationSeverity",
           "kind": "type",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-severity"
+          "anchor": "core-type-gradient-validation-severity"
         },
         {
           "name": "GradientValidationWarning",
           "kind": "interface",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-warning"
+          "anchor": "core-interface-gradient-validation-warning"
         },
         {
           "name": "GradientValidationWarningCode",
           "kind": "type",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-gradient-validation-warning-code"
+          "anchor": "core-type-gradient-validation-warning-code"
         },
         {
           "name": "GradientVariantOf",
           "kind": "type",
           "sourceFile": "operation-result.ts",
-          "anchor": "core-gradient-variant-of"
+          "anchor": "core-type-gradient-variant-of"
         },
         {
           "name": "HORIZONTAL_POSITION_EDGES",
           "kind": "variable",
           "sourceFile": "position.ts",
-          "anchor": "core-horizontal-position-edges"
+          "anchor": "core-const-horizontal-position-edges"
         },
         {
           "name": "HORIZONTAL_POSITION_KEYWORDS",
           "kind": "variable",
           "sourceFile": "position.ts",
-          "anchor": "core-horizontal-position-keywords"
+          "anchor": "core-const-horizontal-position-keywords"
         },
         {
           "name": "horizontalEdgeOffset",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-horizontal-edge-offset"
+          "anchor": "core-fn-horizontal-edge-offset"
         },
         {
           "name": "horizontalKeyword",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-horizontal-keyword"
+          "anchor": "core-fn-horizontal-keyword"
         },
         {
           "name": "HorizontalPosition",
           "kind": "type",
           "sourceFile": "position.ts",
-          "anchor": "core-horizontal-position"
+          "anchor": "core-type-horizontal-position"
         },
         {
           "name": "HorizontalPositionEdge",
           "kind": "type",
           "sourceFile": "position.ts",
-          "anchor": "core-horizontal-position-edge"
+          "anchor": "core-type-horizontal-position-edge"
         },
         {
           "name": "HorizontalPositionEdgeOffset",
           "kind": "interface",
           "sourceFile": "position.ts",
-          "anchor": "core-horizontal-position-edge-offset"
+          "anchor": "core-interface-horizontal-position-edge-offset"
         },
         {
           "name": "HorizontalPositionKeyword",
           "kind": "type",
           "sourceFile": "position.ts",
-          "anchor": "core-horizontal-position-keyword"
+          "anchor": "core-type-horizontal-position-keyword"
         },
         {
           "name": "HorizontalPositionKeywordValue",
           "kind": "interface",
           "sourceFile": "position.ts",
-          "anchor": "core-horizontal-position-keyword-value"
+          "anchor": "core-interface-horizontal-position-keyword-value"
         },
         {
           "name": "hsl",
           "kind": "function",
           "sourceFile": "color.ts",
-          "anchor": "core-hsl"
+          "anchor": "core-fn-hsl"
         },
         {
           "name": "HslColor",
           "kind": "interface",
           "sourceFile": "color.ts",
-          "anchor": "core-hsl-color"
+          "anchor": "core-interface-hsl-color"
         },
         {
           "name": "IncompatibleStopPositionStrategy",
           "kind": "type",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-incompatible-stop-position-strategy"
+          "anchor": "core-type-incompatible-stop-position-strategy"
         },
         {
           "name": "isAngle",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-is-angle"
+          "anchor": "core-fn-is-angle"
         },
         {
           "name": "isAnglePercentage",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-is-angle-percentage"
+          "anchor": "core-fn-is-angle-percentage"
         },
         {
           "name": "isAngleUnit",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-is-angle-unit"
+          "anchor": "core-fn-is-angle-unit"
         },
         {
           "name": "isCircleRadialGradient",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-circle-radial-gradient"
+          "anchor": "core-fn-is-circle-radial-gradient"
         },
         {
           "name": "isCircleRadialRadiusSize",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-circle-radial-radius-size"
+          "anchor": "core-fn-is-circle-radial-radius-size"
         },
         {
           "name": "isColorHint",
           "kind": "function",
           "sourceFile": "stop.ts",
-          "anchor": "core-is-color-hint"
+          "anchor": "core-fn-is-color-hint"
         },
         {
           "name": "isColorSpace",
           "kind": "function",
           "sourceFile": "color.ts",
-          "anchor": "core-is-color-space"
+          "anchor": "core-fn-is-color-space"
         },
         {
           "name": "isColorStop",
           "kind": "function",
           "sourceFile": "stop.ts",
-          "anchor": "core-is-color-stop"
+          "anchor": "core-fn-is-color-stop"
         },
         {
           "name": "isConicGradient",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-conic-gradient"
+          "anchor": "core-fn-is-conic-gradient"
         },
         {
           "name": "isEllipseRadialGradient",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-ellipse-radial-gradient"
+          "anchor": "core-fn-is-ellipse-radial-gradient"
         },
         {
           "name": "isEllipseRadialRadiiSize",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-ellipse-radial-radii-size"
+          "anchor": "core-fn-is-ellipse-radial-radii-size"
         },
         {
           "name": "isGradientKind",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-gradient-kind"
+          "anchor": "core-fn-is-gradient-kind"
         },
         {
           "name": "isGradientOperationFailure",
           "kind": "function",
           "sourceFile": "operation-result.ts",
-          "anchor": "core-is-gradient-operation-failure"
+          "anchor": "core-fn-is-gradient-operation-failure"
         },
         {
           "name": "isGradientOperationSuccess",
           "kind": "function",
           "sourceFile": "operation-result.ts",
-          "anchor": "core-is-gradient-operation-success"
+          "anchor": "core-fn-is-gradient-operation-success"
         },
         {
           "name": "isGradientValidationError",
           "kind": "function",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-is-gradient-validation-error"
+          "anchor": "core-fn-is-gradient-validation-error"
         },
         {
           "name": "isGradientValidationWarning",
           "kind": "function",
           "sourceFile": "validation-result.ts",
-          "anchor": "core-is-gradient-validation-warning"
+          "anchor": "core-fn-is-gradient-validation-warning"
         },
         {
           "name": "isHorizontalPositionEdgeOffset",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-is-horizontal-position-edge-offset"
+          "anchor": "core-fn-is-horizontal-position-edge-offset"
         },
         {
           "name": "isHorizontalPositionKeyword",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-is-horizontal-position-keyword"
+          "anchor": "core-fn-is-horizontal-position-keyword"
         },
         {
           "name": "isHslColor",
           "kind": "function",
           "sourceFile": "color.ts",
-          "anchor": "core-is-hsl-color"
+          "anchor": "core-fn-is-hsl-color"
         },
         {
           "name": "isLength",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-is-length"
+          "anchor": "core-fn-is-length"
         },
         {
           "name": "isLengthPercentage",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-is-length-percentage"
+          "anchor": "core-fn-is-length-percentage"
         },
         {
           "name": "isLengthUnit",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-is-length-unit"
+          "anchor": "core-fn-is-length-unit"
         },
         {
           "name": "isLinearAngleDirection",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-linear-angle-direction"
+          "anchor": "core-fn-is-linear-angle-direction"
         },
         {
           "name": "isLinearGradient",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-linear-gradient"
+          "anchor": "core-fn-is-linear-gradient"
         },
         {
           "name": "isLinearSideOrCornerDirection",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-linear-side-or-corner-direction"
+          "anchor": "core-fn-is-linear-side-or-corner-direction"
         },
         {
           "name": "isPercentage",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-is-percentage"
+          "anchor": "core-fn-is-percentage"
         },
         {
           "name": "isPercentageUnit",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-is-percentage-unit"
+          "anchor": "core-fn-is-percentage-unit"
         },
         {
           "name": "isPositionValue",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-is-position-value"
+          "anchor": "core-fn-is-position-value"
         },
         {
           "name": "isRadialExtentSize",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-radial-extent-size"
+          "anchor": "core-fn-is-radial-extent-size"
         },
         {
           "name": "isRadialGradient",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-radial-gradient"
+          "anchor": "core-fn-is-radial-gradient"
         },
         {
           "name": "isSrgbColor",
           "kind": "function",
           "sourceFile": "color.ts",
-          "anchor": "core-is-srgb-color"
+          "anchor": "core-fn-is-srgb-color"
         },
         {
           "name": "isUnspecifiedShapeRadialGradient",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-is-unspecified-shape-radial-gradient"
+          "anchor": "core-fn-is-unspecified-shape-radial-gradient"
         },
         {
           "name": "isValidGradient",
           "kind": "function",
           "sourceFile": "validate.ts",
-          "anchor": "core-is-valid-gradient"
+          "anchor": "core-fn-is-valid-gradient"
         },
         {
           "name": "isVerticalPositionEdgeOffset",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-is-vertical-position-edge-offset"
+          "anchor": "core-fn-is-vertical-position-edge-offset"
         },
         {
           "name": "isVerticalPositionKeyword",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-is-vertical-position-keyword"
+          "anchor": "core-fn-is-vertical-position-keyword"
         },
         {
           "name": "length",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-length"
+          "anchor": "core-fn-length"
         },
         {
           "name": "Length",
           "kind": "interface",
           "sourceFile": "units.ts",
-          "anchor": "core-length"
+          "anchor": "core-interface-length"
         },
         {
           "name": "LENGTH_UNITS",
           "kind": "variable",
           "sourceFile": "units.ts",
-          "anchor": "core-length-units"
+          "anchor": "core-const-length-units"
         },
         {
           "name": "LengthPercentage",
           "kind": "type",
           "sourceFile": "units.ts",
-          "anchor": "core-length-percentage"
+          "anchor": "core-type-length-percentage"
         },
         {
           "name": "LengthUnit",
           "kind": "type",
           "sourceFile": "units.ts",
-          "anchor": "core-length-unit"
+          "anchor": "core-type-length-unit"
         },
         {
           "name": "LINEAR_SIDE_OR_CORNERS",
           "kind": "variable",
           "sourceFile": "gradient.ts",
-          "anchor": "core-linear-side-or-corners"
+          "anchor": "core-const-linear-side-or-corners"
         },
         {
           "name": "linearAngleDirection",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-linear-angle-direction"
+          "anchor": "core-fn-linear-angle-direction"
         },
         {
           "name": "LinearAngleDirection",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-linear-angle-direction"
+          "anchor": "core-interface-linear-angle-direction"
         },
         {
           "name": "LinearDirection",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-linear-direction"
+          "anchor": "core-type-linear-direction"
         },
         {
           "name": "LinearGradient",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-linear-gradient"
+          "anchor": "core-interface-linear-gradient"
         },
         {
           "name": "LinearGradientStop",
           "kind": "type",
           "sourceFile": "stop.ts",
-          "anchor": "core-linear-gradient-stop"
+          "anchor": "core-type-linear-gradient-stop"
         },
         {
           "name": "LinearRadialIncompatibleStopStrategy",
           "kind": "type",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-linear-radial-incompatible-stop-strategy"
+          "anchor": "core-type-linear-radial-incompatible-stop-strategy"
         },
         {
           "name": "LinearSideOrCorner",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-linear-side-or-corner"
+          "anchor": "core-type-linear-side-or-corner"
         },
         {
           "name": "linearSideOrCornerDirection",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-linear-side-or-corner-direction"
+          "anchor": "core-fn-linear-side-or-corner-direction"
         },
         {
           "name": "LinearSideOrCornerDirection",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-linear-side-or-corner-direction"
+          "anchor": "core-interface-linear-side-or-corner-direction"
         },
         {
           "name": "moveStop",
           "kind": "function",
           "sourceFile": "stop-operations.ts",
-          "anchor": "core-move-stop"
+          "anchor": "core-fn-move-stop"
         },
         {
           "name": "normalizeGradient",
           "kind": "function",
           "sourceFile": "normalize.ts",
-          "anchor": "core-normalize-gradient"
+          "anchor": "core-fn-normalize-gradient"
         },
         {
           "name": "NormalizeGradientOptions",
           "kind": "interface",
           "sourceFile": "normalize.ts",
-          "anchor": "core-normalize-gradient-options"
+          "anchor": "core-interface-normalize-gradient-options"
         },
         {
           "name": "percentage",
           "kind": "function",
           "sourceFile": "units.ts",
-          "anchor": "core-percentage"
+          "anchor": "core-fn-percentage"
         },
         {
           "name": "Percentage",
           "kind": "interface",
           "sourceFile": "units.ts",
-          "anchor": "core-percentage"
+          "anchor": "core-interface-percentage"
         },
         {
           "name": "PERCENTAGE_UNIT",
           "kind": "variable",
           "sourceFile": "units.ts",
-          "anchor": "core-percentage-unit"
+          "anchor": "core-const-percentage-unit"
         },
         {
           "name": "PercentageUnit",
           "kind": "type",
           "sourceFile": "units.ts",
-          "anchor": "core-percentage-unit"
+          "anchor": "core-type-percentage-unit"
         },
         {
           "name": "positionValue",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-position-value"
+          "anchor": "core-fn-position-value"
         },
         {
           "name": "PositionValue",
           "kind": "interface",
           "sourceFile": "position.ts",
-          "anchor": "core-position-value"
+          "anchor": "core-interface-position-value"
         },
         {
           "name": "RADIAL_EXTENTS",
           "kind": "variable",
           "sourceFile": "gradient.ts",
-          "anchor": "core-radial-extents"
+          "anchor": "core-const-radial-extents"
         },
         {
           "name": "RADIAL_SHAPES",
           "kind": "variable",
           "sourceFile": "gradient.ts",
-          "anchor": "core-radial-shapes"
+          "anchor": "core-const-radial-shapes"
         },
         {
           "name": "RadialExtent",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-radial-extent"
+          "anchor": "core-type-radial-extent"
         },
         {
           "name": "radialExtentSize",
           "kind": "function",
           "sourceFile": "gradient.ts",
-          "anchor": "core-radial-extent-size"
+          "anchor": "core-fn-radial-extent-size"
         },
         {
           "name": "RadialExtentSize",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-radial-extent-size"
+          "anchor": "core-interface-radial-extent-size"
         },
         {
           "name": "RadialGradient",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-radial-gradient"
+          "anchor": "core-type-radial-gradient"
         },
         {
           "name": "RadialGradientBase",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-radial-gradient-base"
+          "anchor": "core-interface-radial-gradient-base"
         },
         {
           "name": "RadialGradientStop",
           "kind": "type",
           "sourceFile": "stop.ts",
-          "anchor": "core-radial-gradient-stop"
+          "anchor": "core-type-radial-gradient-stop"
         },
         {
           "name": "RadialShape",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-radial-shape"
+          "anchor": "core-type-radial-shape"
         },
         {
           "name": "RadialSize",
           "kind": "type",
           "sourceFile": "gradient.ts",
-          "anchor": "core-radial-size"
+          "anchor": "core-type-radial-size"
         },
         {
           "name": "removeStop",
           "kind": "function",
           "sourceFile": "stop-operations.ts",
-          "anchor": "core-remove-stop"
+          "anchor": "core-fn-remove-stop"
         },
         {
           "name": "SetCircleRadialGradientKindOptions",
           "kind": "interface",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-circle-radial-gradient-kind-options"
+          "anchor": "core-interface-set-circle-radial-gradient-kind-options"
         },
         {
           "name": "SetConicGradientKindOptions",
           "kind": "interface",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-conic-gradient-kind-options"
+          "anchor": "core-interface-set-conic-gradient-kind-options"
         },
         {
           "name": "SetEllipseRadialGradientKindOptions",
           "kind": "interface",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-ellipse-radial-gradient-kind-options"
+          "anchor": "core-interface-set-ellipse-radial-gradient-kind-options"
         },
         {
           "name": "setGradientKind",
           "kind": "function",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-gradient-kind"
+          "anchor": "core-fn-set-gradient-kind"
         },
         {
           "name": "SetGradientKindOptions",
           "kind": "type",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-gradient-kind-options"
+          "anchor": "core-type-set-gradient-kind-options"
         },
         {
           "name": "SetLinearGradientKindOptions",
           "kind": "interface",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-linear-gradient-kind-options"
+          "anchor": "core-interface-set-linear-gradient-kind-options"
         },
         {
           "name": "SetLinearRadialSharedGradientKindOptions",
           "kind": "interface",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-linear-radial-shared-gradient-kind-options"
+          "anchor": "core-interface-set-linear-radial-shared-gradient-kind-options"
         },
         {
           "name": "SetRadialConicSharedGradientKindOptions",
           "kind": "interface",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-radial-conic-shared-gradient-kind-options"
+          "anchor": "core-interface-set-radial-conic-shared-gradient-kind-options"
         },
         {
           "name": "SetRadialGradientKindBaseOptions",
           "kind": "interface",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-radial-gradient-kind-base-options"
+          "anchor": "core-interface-set-radial-gradient-kind-base-options"
         },
         {
           "name": "SetRadialGradientKindOptions",
           "kind": "type",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-radial-gradient-kind-options"
+          "anchor": "core-type-set-radial-gradient-kind-options"
         },
         {
           "name": "setRepeating",
           "kind": "function",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-repeating"
+          "anchor": "core-fn-set-repeating"
         },
         {
           "name": "SetSharedGradientKindOptions",
           "kind": "interface",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-shared-gradient-kind-options"
+          "anchor": "core-interface-set-shared-gradient-kind-options"
         },
         {
           "name": "SetUnspecifiedShapeRadialGradientKindOptions",
           "kind": "interface",
           "sourceFile": "gradient-operations.ts",
-          "anchor": "core-set-unspecified-shape-radial-gradient-kind-options"
+          "anchor": "core-interface-set-unspecified-shape-radial-gradient-kind-options"
         },
         {
           "name": "srgb",
           "kind": "function",
           "sourceFile": "color.ts",
-          "anchor": "core-srgb"
+          "anchor": "core-fn-srgb"
         },
         {
           "name": "SrgbColor",
           "kind": "interface",
           "sourceFile": "color.ts",
-          "anchor": "core-srgb-color"
+          "anchor": "core-interface-srgb-color"
         },
         {
           "name": "StopPosition",
           "kind": "type",
           "sourceFile": "units.ts",
-          "anchor": "core-stop-position"
+          "anchor": "core-type-stop-position"
         },
         {
           "name": "StopPositionOf",
           "kind": "type",
           "sourceFile": "stop-operations.ts",
-          "anchor": "core-stop-position-of"
+          "anchor": "core-type-stop-position-of"
         },
         {
           "name": "UnspecifiedShapeRadialGradient",
           "kind": "interface",
           "sourceFile": "gradient.ts",
-          "anchor": "core-unspecified-shape-radial-gradient"
+          "anchor": "core-interface-unspecified-shape-radial-gradient"
         },
         {
           "name": "updateStop",
           "kind": "function",
           "sourceFile": "stop-operations.ts",
-          "anchor": "core-update-stop"
+          "anchor": "core-fn-update-stop"
         },
         {
           "name": "validateGradient",
           "kind": "function",
           "sourceFile": "validate.ts",
-          "anchor": "core-validate-gradient"
+          "anchor": "core-fn-validate-gradient"
         },
         {
           "name": "VERTICAL_POSITION_EDGES",
           "kind": "variable",
           "sourceFile": "position.ts",
-          "anchor": "core-vertical-position-edges"
+          "anchor": "core-const-vertical-position-edges"
         },
         {
           "name": "VERTICAL_POSITION_KEYWORDS",
           "kind": "variable",
           "sourceFile": "position.ts",
-          "anchor": "core-vertical-position-keywords"
+          "anchor": "core-const-vertical-position-keywords"
         },
         {
           "name": "verticalEdgeOffset",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-vertical-edge-offset"
+          "anchor": "core-fn-vertical-edge-offset"
         },
         {
           "name": "verticalKeyword",
           "kind": "function",
           "sourceFile": "position.ts",
-          "anchor": "core-vertical-keyword"
+          "anchor": "core-fn-vertical-keyword"
         },
         {
           "name": "VerticalPosition",
           "kind": "type",
           "sourceFile": "position.ts",
-          "anchor": "core-vertical-position"
+          "anchor": "core-type-vertical-position"
         },
         {
           "name": "VerticalPositionEdge",
           "kind": "type",
           "sourceFile": "position.ts",
-          "anchor": "core-vertical-position-edge"
+          "anchor": "core-type-vertical-position-edge"
         },
         {
           "name": "VerticalPositionEdgeOffset",
           "kind": "interface",
           "sourceFile": "position.ts",
-          "anchor": "core-vertical-position-edge-offset"
+          "anchor": "core-interface-vertical-position-edge-offset"
         },
         {
           "name": "VerticalPositionKeyword",
           "kind": "type",
           "sourceFile": "position.ts",
-          "anchor": "core-vertical-position-keyword"
+          "anchor": "core-type-vertical-position-keyword"
         },
         {
           "name": "VerticalPositionKeywordValue",
           "kind": "interface",
           "sourceFile": "position.ts",
-          "anchor": "core-vertical-position-keyword-value"
+          "anchor": "core-interface-vertical-position-keyword-value"
         }
       ]
     },
@@ -1139,301 +1139,301 @@
           "name": "CSS_COLOR_FORMATS",
           "kind": "variable",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-css-color-formats"
+          "anchor": "css-const-css-color-formats"
         },
         {
           "name": "CssColorFormat",
           "kind": "type",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-css-color-format"
+          "anchor": "css-type-css-color-format"
         },
         {
           "name": "CssPackageInfo",
           "kind": "interface",
           "sourceFile": "index.ts",
-          "anchor": "css-css-package-info"
+          "anchor": "css-interface-css-package-info"
         },
         {
           "name": "DEFAULT_DECLARATION_PROPERTY",
           "kind": "variable",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-default-declaration-property"
+          "anchor": "css-const-default-declaration-property"
         },
         {
           "name": "DEFAULT_SERIALIZE_PRECISION",
           "kind": "variable",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-default-serialize-precision"
+          "anchor": "css-const-default-serialize-precision"
         },
         {
           "name": "formatGradientFunctionName",
           "kind": "function",
           "sourceFile": "function-name.ts",
-          "anchor": "css-format-gradient-function-name"
+          "anchor": "css-fn-format-gradient-function-name"
         },
         {
           "name": "getCssPackageInfo",
           "kind": "function",
           "sourceFile": "index.ts",
-          "anchor": "css-get-css-package-info"
+          "anchor": "css-fn-get-css-package-info"
         },
         {
           "name": "GRADATOR_CSS_VERSION",
           "kind": "variable",
           "sourceFile": "index.ts",
-          "anchor": "css-gradator-css-version"
+          "anchor": "css-const-gradator-css-version"
         },
         {
           "name": "GRADIENT_PARSE_ERROR_CODES",
           "kind": "variable",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-gradient-parse-error-codes"
+          "anchor": "css-const-gradient-parse-error-codes"
         },
         {
           "name": "GRADIENT_PARSE_WARNING_CODES",
           "kind": "variable",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-gradient-parse-warning-codes"
+          "anchor": "css-const-gradient-parse-warning-codes"
         },
         {
           "name": "GRADIENT_SERIALIZE_OPTION_ERROR_CODE",
           "kind": "variable",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-gradient-serialize-option-error-code"
+          "anchor": "css-const-gradient-serialize-option-error-code"
         },
         {
           "name": "GradientParseError",
           "kind": "interface",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-gradient-parse-error"
+          "anchor": "css-interface-gradient-parse-error"
         },
         {
           "name": "GradientParseErrorCode",
           "kind": "type",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-gradient-parse-error-code"
+          "anchor": "css-type-gradient-parse-error-code"
         },
         {
           "name": "GradientParseWarning",
           "kind": "interface",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-gradient-parse-warning"
+          "anchor": "css-interface-gradient-parse-warning"
         },
         {
           "name": "GradientParseWarningCode",
           "kind": "type",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-gradient-parse-warning-code"
+          "anchor": "css-type-gradient-parse-warning-code"
         },
         {
           "name": "GradientSerializeError",
           "kind": "type",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-gradient-serialize-error"
+          "anchor": "css-type-gradient-serialize-error"
         },
         {
           "name": "GradientSerializeFailure",
           "kind": "interface",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-gradient-serialize-failure"
+          "anchor": "css-interface-gradient-serialize-failure"
         },
         {
           "name": "GradientSerializeOptionError",
           "kind": "interface",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-gradient-serialize-option-error"
+          "anchor": "css-interface-gradient-serialize-option-error"
         },
         {
           "name": "GradientSerializeOptionErrorCode",
           "kind": "type",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-gradient-serialize-option-error-code"
+          "anchor": "css-type-gradient-serialize-option-error-code"
         },
         {
           "name": "GradientSerializeResult",
           "kind": "type",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-gradient-serialize-result"
+          "anchor": "css-type-gradient-serialize-result"
         },
         {
           "name": "GradientSerializeSuccess",
           "kind": "interface",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-gradient-serialize-success"
+          "anchor": "css-interface-gradient-serialize-success"
         },
         {
           "name": "isGradientParseError",
           "kind": "function",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-is-gradient-parse-error"
+          "anchor": "css-fn-is-gradient-parse-error"
         },
         {
           "name": "isGradientParseWarning",
           "kind": "function",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-is-gradient-parse-warning"
+          "anchor": "css-fn-is-gradient-parse-warning"
         },
         {
           "name": "isGradientSerializeFailure",
           "kind": "function",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-is-gradient-serialize-failure"
+          "anchor": "css-fn-is-gradient-serialize-failure"
         },
         {
           "name": "isGradientSerializeOptionError",
           "kind": "function",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-is-gradient-serialize-option-error"
+          "anchor": "css-fn-is-gradient-serialize-option-error"
         },
         {
           "name": "isGradientSerializeSuccess",
           "kind": "function",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-is-gradient-serialize-success"
+          "anchor": "css-fn-is-gradient-serialize-success"
         },
         {
           "name": "isParseDeclarationFailure",
           "kind": "function",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-is-parse-declaration-failure"
+          "anchor": "css-fn-is-parse-declaration-failure"
         },
         {
           "name": "isParseDeclarationSuccess",
           "kind": "function",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-is-parse-declaration-success"
+          "anchor": "css-fn-is-parse-declaration-success"
         },
         {
           "name": "isParseGradientFailure",
           "kind": "function",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-is-parse-gradient-failure"
+          "anchor": "css-fn-is-parse-gradient-failure"
         },
         {
           "name": "isParseGradientSuccess",
           "kind": "function",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-is-parse-gradient-success"
+          "anchor": "css-fn-is-parse-gradient-success"
         },
         {
           "name": "PARSE_ID_KINDS",
           "kind": "variable",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-id-kinds"
+          "anchor": "css-const-parse-id-kinds"
         },
         {
           "name": "parseDeclaration",
           "kind": "function",
           "sourceFile": "parse.ts",
-          "anchor": "css-parse-declaration"
+          "anchor": "css-fn-parse-declaration"
         },
         {
           "name": "ParseDeclarationFailure",
           "kind": "interface",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-declaration-failure"
+          "anchor": "css-interface-parse-declaration-failure"
         },
         {
           "name": "ParseDeclarationResult",
           "kind": "type",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-declaration-result"
+          "anchor": "css-type-parse-declaration-result"
         },
         {
           "name": "ParseDeclarationSuccess",
           "kind": "interface",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-declaration-success"
+          "anchor": "css-interface-parse-declaration-success"
         },
         {
           "name": "ParseError",
           "kind": "type",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-error"
+          "anchor": "css-type-parse-error"
         },
         {
           "name": "parseGradient",
           "kind": "function",
           "sourceFile": "parse.ts",
-          "anchor": "css-parse-gradient"
+          "anchor": "css-fn-parse-gradient"
         },
         {
           "name": "ParseGradientFailure",
           "kind": "interface",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-gradient-failure"
+          "anchor": "css-interface-parse-gradient-failure"
         },
         {
           "name": "ParseGradientResult",
           "kind": "type",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-gradient-result"
+          "anchor": "css-type-parse-gradient-result"
         },
         {
           "name": "ParseGradientSuccess",
           "kind": "interface",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-gradient-success"
+          "anchor": "css-interface-parse-gradient-success"
         },
         {
           "name": "ParseIdContext",
           "kind": "interface",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-id-context"
+          "anchor": "css-interface-parse-id-context"
         },
         {
           "name": "ParseIdGenerator",
           "kind": "type",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-id-generator"
+          "anchor": "css-type-parse-id-generator"
         },
         {
           "name": "ParseIdKind",
           "kind": "type",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-id-kind"
+          "anchor": "css-type-parse-id-kind"
         },
         {
           "name": "ParseOptions",
           "kind": "interface",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-options"
+          "anchor": "css-interface-parse-options"
         },
         {
           "name": "ParseSourceSpan",
           "kind": "interface",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-source-span"
+          "anchor": "css-interface-parse-source-span"
         },
         {
           "name": "ParseWarning",
           "kind": "type",
           "sourceFile": "parse-result.ts",
-          "anchor": "css-parse-warning"
+          "anchor": "css-type-parse-warning"
         },
         {
           "name": "serializeDeclaration",
           "kind": "function",
           "sourceFile": "serialize.ts",
-          "anchor": "css-serialize-declaration"
+          "anchor": "css-fn-serialize-declaration"
         },
         {
           "name": "SerializeDeclarationOptions",
           "kind": "interface",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-serialize-declaration-options"
+          "anchor": "css-interface-serialize-declaration-options"
         },
         {
           "name": "serializeGradient",
           "kind": "function",
           "sourceFile": "serialize.ts",
-          "anchor": "css-serialize-gradient"
+          "anchor": "css-fn-serialize-gradient"
         },
         {
           "name": "SerializeGradientOptions",
           "kind": "interface",
           "sourceFile": "serialize-result.ts",
-          "anchor": "css-serialize-gradient-options"
+          "anchor": "css-interface-serialize-gradient-options"
         }
       ]
     }

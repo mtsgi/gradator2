@@ -2,7 +2,7 @@
 
 ### Gradient Models & Constructors [#core-gradient-models]
 
-#### `CircleRadialGradient` [#core-circle-radial-gradient]
+#### `CircleRadialGradient` [#core-interface-circle-radial-gradient]
 
 ```ts
 interface CircleRadialGradient extends RadialGradientBase {
@@ -16,7 +16,7 @@ interface CircleRadialGradient extends RadialGradientBase {
 }
 ```
 
-#### `circleRadialRadiusSize` [#core-circle-radial-radius-size]
+#### `circleRadialRadiusSize` [#core-fn-circle-radial-radius-size]
 
 ```ts
 function circleRadialRadiusSize(radius: Length): CircleRadialRadiusSize;
@@ -26,7 +26,7 @@ function circleRadialRadiusSize(radius: Length): CircleRadialRadiusSize;
 | --- | --- | --- |
 | `radius` | `Length` | No |
 
-#### `CircleRadialRadiusSize` [#core-circle-radial-radius-size]
+#### `CircleRadialRadiusSize` [#core-interface-circle-radial-radius-size]
 
 ```ts
 interface CircleRadialRadiusSize {
@@ -35,13 +35,13 @@ interface CircleRadialRadiusSize {
 }
 ```
 
-#### `CircleRadialSize` [#core-circle-radial-size]
+#### `CircleRadialSize` [#core-type-circle-radial-size]
 
 ```ts
 type CircleRadialSize = RadialExtentSize | CircleRadialRadiusSize;
 ```
 
-#### `ConicGradient` [#core-conic-gradient]
+#### `ConicGradient` [#core-interface-conic-gradient]
 
 ```ts
 interface ConicGradient extends GradientBase<ConicGradientStop> {
@@ -54,7 +54,7 @@ interface ConicGradient extends GradientBase<ConicGradientStop> {
 }
 ```
 
-#### `CreateCircleRadialGradientInput` [#core-create-circle-radial-gradient-input]
+#### `CreateCircleRadialGradientInput` [#core-interface-create-circle-radial-gradient-input]
 
 ```ts
 interface CreateCircleRadialGradientInput extends CreateRadialGradientBaseInput {
@@ -67,7 +67,7 @@ interface CreateCircleRadialGradientInput extends CreateRadialGradientBaseInput 
 }
 ```
 
-#### `createConicGradient` [#core-create-conic-gradient]
+#### `createConicGradient` [#core-fn-create-conic-gradient]
 
 ```ts
 function createConicGradient(input: CreateConicGradientInput): ConicGradient;
@@ -77,7 +77,7 @@ function createConicGradient(input: CreateConicGradientInput): ConicGradient;
 | --- | --- | --- |
 | `input` | `CreateConicGradientInput` | No |
 
-#### `CreateConicGradientInput` [#core-create-conic-gradient-input]
+#### `CreateConicGradientInput` [#core-interface-create-conic-gradient-input]
 
 ```ts
 interface CreateConicGradientInput {
@@ -89,7 +89,7 @@ interface CreateConicGradientInput {
 }
 ```
 
-#### `CreateEllipseRadialGradientInput` [#core-create-ellipse-radial-gradient-input]
+#### `CreateEllipseRadialGradientInput` [#core-interface-create-ellipse-radial-gradient-input]
 
 ```ts
 interface CreateEllipseRadialGradientInput extends CreateRadialGradientBaseInput {
@@ -102,7 +102,7 @@ interface CreateEllipseRadialGradientInput extends CreateRadialGradientBaseInput
 }
 ```
 
-#### `createLinearGradient` [#core-create-linear-gradient]
+#### `createLinearGradient` [#core-fn-create-linear-gradient]
 
 ```ts
 function createLinearGradient(input: CreateLinearGradientInput): LinearGradient;
@@ -112,7 +112,7 @@ function createLinearGradient(input: CreateLinearGradientInput): LinearGradient;
 | --- | --- | --- |
 | `input` | `CreateLinearGradientInput` | No |
 
-#### `CreateLinearGradientInput` [#core-create-linear-gradient-input]
+#### `CreateLinearGradientInput` [#core-interface-create-linear-gradient-input]
 
 ```ts
 interface CreateLinearGradientInput {
@@ -123,7 +123,7 @@ interface CreateLinearGradientInput {
 }
 ```
 
-#### `createRadialGradient` [#core-create-radial-gradient]
+#### `createRadialGradient` [#core-fn-create-radial-gradient]
 
 ```ts
 function createRadialGradient(input: CreateCircleRadialGradientInput): CircleRadialGradient;
@@ -136,7 +136,7 @@ function createRadialGradient(input: CreateRadialGradientInput): RadialGradient;
 | --- | --- | --- |
 | `input` | `CreateCircleRadialGradientInput` | No |
 
-#### `CreateRadialGradientBaseInput` [#core-create-radial-gradient-base-input]
+#### `CreateRadialGradientBaseInput` [#core-interface-create-radial-gradient-base-input]
 
 ```ts
 interface CreateRadialGradientBaseInput {
@@ -147,13 +147,13 @@ interface CreateRadialGradientBaseInput {
 }
 ```
 
-#### `CreateRadialGradientInput` [#core-create-radial-gradient-input]
+#### `CreateRadialGradientInput` [#core-type-create-radial-gradient-input]
 
 ```ts
 type CreateRadialGradientInput = CreateCircleRadialGradientInput | CreateEllipseRadialGradientInput | CreateUnspecifiedShapeRadialGradientInput;
 ```
 
-#### `CreateUnspecifiedShapeRadialGradientInput` [#core-create-unspecified-shape-radial-gradient-input]
+#### `CreateUnspecifiedShapeRadialGradientInput` [#core-interface-create-unspecified-shape-radial-gradient-input]
 
 ```ts
 interface CreateUnspecifiedShapeRadialGradientInput extends CreateRadialGradientBaseInput {
@@ -166,7 +166,7 @@ interface CreateUnspecifiedShapeRadialGradientInput extends CreateRadialGradient
 }
 ```
 
-#### `EllipseRadialGradient` [#core-ellipse-radial-gradient]
+#### `EllipseRadialGradient` [#core-interface-ellipse-radial-gradient]
 
 ```ts
 interface EllipseRadialGradient extends RadialGradientBase {
@@ -180,7 +180,7 @@ interface EllipseRadialGradient extends RadialGradientBase {
 }
 ```
 
-#### `ellipseRadialRadiiSize` [#core-ellipse-radial-radii-size]
+#### `ellipseRadialRadiiSize` [#core-fn-ellipse-radial-radii-size]
 
 ```ts
 function ellipseRadialRadiiSize(x: LengthPercentage, y: LengthPercentage): EllipseRadialRadiiSize;
@@ -191,7 +191,7 @@ function ellipseRadialRadiiSize(x: LengthPercentage, y: LengthPercentage): Ellip
 | `x` | `LengthPercentage` | No |
 | `y` | `LengthPercentage` | No |
 
-#### `EllipseRadialRadiiSize` [#core-ellipse-radial-radii-size]
+#### `EllipseRadialRadiiSize` [#core-interface-ellipse-radial-radii-size]
 
 ```ts
 interface EllipseRadialRadiiSize {
@@ -201,25 +201,25 @@ interface EllipseRadialRadiiSize {
 }
 ```
 
-#### `EllipseRadialSize` [#core-ellipse-radial-size]
+#### `EllipseRadialSize` [#core-type-ellipse-radial-size]
 
 ```ts
 type EllipseRadialSize = RadialExtentSize | EllipseRadialRadiiSize;
 ```
 
-#### `Gradient` [#core-gradient]
+#### `Gradient` [#core-type-gradient]
 
 ```ts
 type Gradient = LinearGradient | RadialGradient | ConicGradient;
 ```
 
-#### `GRADIENT_KINDS` [#core-gradient-kinds]
+#### `GRADIENT_KINDS` [#core-const-gradient-kinds]
 
 ```ts
 const GRADIENT_KINDS: readonly ["linear", "radial", "conic"];
 ```
 
-#### `GradientBase` [#core-gradient-base]
+#### `GradientBase` [#core-interface-gradient-base]
 
 ```ts
 interface GradientBase<TStop extends GradientStop> {
@@ -229,13 +229,13 @@ interface GradientBase<TStop extends GradientStop> {
 }
 ```
 
-#### `GradientKind` [#core-gradient-kind]
+#### `GradientKind` [#core-type-gradient-kind]
 
 ```ts
 type GradientKind = typeof GRADIENT_KINDS[number];
 ```
 
-#### `isCircleRadialGradient` [#core-is-circle-radial-gradient]
+#### `isCircleRadialGradient` [#core-fn-is-circle-radial-gradient]
 
 ```ts
 function isCircleRadialGradient(gradient: RadialGradient): gradient is CircleRadialGradient;
@@ -245,7 +245,7 @@ function isCircleRadialGradient(gradient: RadialGradient): gradient is CircleRad
 | --- | --- | --- |
 | `gradient` | `RadialGradient` | No |
 
-#### `isCircleRadialRadiusSize` [#core-is-circle-radial-radius-size]
+#### `isCircleRadialRadiusSize` [#core-fn-is-circle-radial-radius-size]
 
 ```ts
 function isCircleRadialRadiusSize(size: RadialSize): size is CircleRadialRadiusSize;
@@ -255,7 +255,7 @@ function isCircleRadialRadiusSize(size: RadialSize): size is CircleRadialRadiusS
 | --- | --- | --- |
 | `size` | `RadialSize` | No |
 
-#### `isConicGradient` [#core-is-conic-gradient]
+#### `isConicGradient` [#core-fn-is-conic-gradient]
 
 ```ts
 function isConicGradient(gradient: Gradient): gradient is ConicGradient;
@@ -265,7 +265,7 @@ function isConicGradient(gradient: Gradient): gradient is ConicGradient;
 | --- | --- | --- |
 | `gradient` | `Gradient` | No |
 
-#### `isEllipseRadialGradient` [#core-is-ellipse-radial-gradient]
+#### `isEllipseRadialGradient` [#core-fn-is-ellipse-radial-gradient]
 
 ```ts
 function isEllipseRadialGradient(gradient: RadialGradient): gradient is EllipseRadialGradient;
@@ -275,7 +275,7 @@ function isEllipseRadialGradient(gradient: RadialGradient): gradient is EllipseR
 | --- | --- | --- |
 | `gradient` | `RadialGradient` | No |
 
-#### `isEllipseRadialRadiiSize` [#core-is-ellipse-radial-radii-size]
+#### `isEllipseRadialRadiiSize` [#core-fn-is-ellipse-radial-radii-size]
 
 ```ts
 function isEllipseRadialRadiiSize(size: RadialSize): size is EllipseRadialRadiiSize;
@@ -285,7 +285,7 @@ function isEllipseRadialRadiiSize(size: RadialSize): size is EllipseRadialRadiiS
 | --- | --- | --- |
 | `size` | `RadialSize` | No |
 
-#### `isGradientKind` [#core-is-gradient-kind]
+#### `isGradientKind` [#core-fn-is-gradient-kind]
 
 ```ts
 function isGradientKind(value: unknown): value is "linear" | "radial" | "conic";
@@ -295,7 +295,7 @@ function isGradientKind(value: unknown): value is "linear" | "radial" | "conic";
 | --- | --- | --- |
 | `value` | `unknown` | No |
 
-#### `isLinearAngleDirection` [#core-is-linear-angle-direction]
+#### `isLinearAngleDirection` [#core-fn-is-linear-angle-direction]
 
 ```ts
 function isLinearAngleDirection(direction: LinearDirection): direction is LinearAngleDirection;
@@ -305,7 +305,7 @@ function isLinearAngleDirection(direction: LinearDirection): direction is Linear
 | --- | --- | --- |
 | `direction` | `LinearDirection` | No |
 
-#### `isLinearGradient` [#core-is-linear-gradient]
+#### `isLinearGradient` [#core-fn-is-linear-gradient]
 
 ```ts
 function isLinearGradient(gradient: Gradient): gradient is LinearGradient;
@@ -315,7 +315,7 @@ function isLinearGradient(gradient: Gradient): gradient is LinearGradient;
 | --- | --- | --- |
 | `gradient` | `Gradient` | No |
 
-#### `isLinearSideOrCornerDirection` [#core-is-linear-side-or-corner-direction]
+#### `isLinearSideOrCornerDirection` [#core-fn-is-linear-side-or-corner-direction]
 
 ```ts
 function isLinearSideOrCornerDirection(direction: LinearDirection): direction is LinearSideOrCornerDirection;
@@ -325,7 +325,7 @@ function isLinearSideOrCornerDirection(direction: LinearDirection): direction is
 | --- | --- | --- |
 | `direction` | `LinearDirection` | No |
 
-#### `isRadialExtentSize` [#core-is-radial-extent-size]
+#### `isRadialExtentSize` [#core-fn-is-radial-extent-size]
 
 ```ts
 function isRadialExtentSize(size: RadialSize): size is RadialExtentSize;
@@ -335,7 +335,7 @@ function isRadialExtentSize(size: RadialSize): size is RadialExtentSize;
 | --- | --- | --- |
 | `size` | `RadialSize` | No |
 
-#### `isRadialGradient` [#core-is-radial-gradient]
+#### `isRadialGradient` [#core-fn-is-radial-gradient]
 
 ```ts
 function isRadialGradient(gradient: Gradient): gradient is RadialGradient;
@@ -345,7 +345,7 @@ function isRadialGradient(gradient: Gradient): gradient is RadialGradient;
 | --- | --- | --- |
 | `gradient` | `Gradient` | No |
 
-#### `isUnspecifiedShapeRadialGradient` [#core-is-unspecified-shape-radial-gradient]
+#### `isUnspecifiedShapeRadialGradient` [#core-fn-is-unspecified-shape-radial-gradient]
 
 ```ts
 function isUnspecifiedShapeRadialGradient(gradient: RadialGradient): gradient is UnspecifiedShapeRadialGradient;
@@ -355,13 +355,13 @@ function isUnspecifiedShapeRadialGradient(gradient: RadialGradient): gradient is
 | --- | --- | --- |
 | `gradient` | `RadialGradient` | No |
 
-#### `LINEAR_SIDE_OR_CORNERS` [#core-linear-side-or-corners]
+#### `LINEAR_SIDE_OR_CORNERS` [#core-const-linear-side-or-corners]
 
 ```ts
 const LINEAR_SIDE_OR_CORNERS: readonly ["top", "right", "bottom", "left", "top left", "top right", "bottom left", "bottom right"];
 ```
 
-#### `linearAngleDirection` [#core-linear-angle-direction]
+#### `linearAngleDirection` [#core-fn-linear-angle-direction]
 
 ```ts
 function linearAngleDirection(angleValue: Angle): LinearAngleDirection;
@@ -371,7 +371,7 @@ function linearAngleDirection(angleValue: Angle): LinearAngleDirection;
 | --- | --- | --- |
 | `angleValue` | `Angle` | No |
 
-#### `LinearAngleDirection` [#core-linear-angle-direction]
+#### `LinearAngleDirection` [#core-interface-linear-angle-direction]
 
 ```ts
 interface LinearAngleDirection {
@@ -380,13 +380,13 @@ interface LinearAngleDirection {
 }
 ```
 
-#### `LinearDirection` [#core-linear-direction]
+#### `LinearDirection` [#core-type-linear-direction]
 
 ```ts
 type LinearDirection = LinearAngleDirection | LinearSideOrCornerDirection;
 ```
 
-#### `LinearGradient` [#core-linear-gradient]
+#### `LinearGradient` [#core-interface-linear-gradient]
 
 ```ts
 interface LinearGradient extends GradientBase<LinearGradientStop> {
@@ -398,13 +398,13 @@ interface LinearGradient extends GradientBase<LinearGradientStop> {
 }
 ```
 
-#### `LinearSideOrCorner` [#core-linear-side-or-corner]
+#### `LinearSideOrCorner` [#core-type-linear-side-or-corner]
 
 ```ts
 type LinearSideOrCorner = typeof LINEAR_SIDE_OR_CORNERS[number];
 ```
 
-#### `linearSideOrCornerDirection` [#core-linear-side-or-corner-direction]
+#### `linearSideOrCornerDirection` [#core-fn-linear-side-or-corner-direction]
 
 ```ts
 function linearSideOrCornerDirection(to: "left" | "right" | "top" | "bottom" | "top left" | "top right" | "bottom left" | "bottom right"): LinearSideOrCornerDirection;
@@ -414,7 +414,7 @@ function linearSideOrCornerDirection(to: "left" | "right" | "top" | "bottom" | "
 | --- | --- | --- |
 | `to` | `"left" \| "right" \| "top" \| "bottom" \| "top left" \| "top right" \| "bottom left" \| "bottom right"` | No |
 
-#### `LinearSideOrCornerDirection` [#core-linear-side-or-corner-direction]
+#### `LinearSideOrCornerDirection` [#core-interface-linear-side-or-corner-direction]
 
 ```ts
 interface LinearSideOrCornerDirection {
@@ -423,25 +423,25 @@ interface LinearSideOrCornerDirection {
 }
 ```
 
-#### `RADIAL_EXTENTS` [#core-radial-extents]
+#### `RADIAL_EXTENTS` [#core-const-radial-extents]
 
 ```ts
 const RADIAL_EXTENTS: readonly ["closest-side", "farthest-side", "closest-corner", "farthest-corner"];
 ```
 
-#### `RADIAL_SHAPES` [#core-radial-shapes]
+#### `RADIAL_SHAPES` [#core-const-radial-shapes]
 
 ```ts
 const RADIAL_SHAPES: readonly ["circle", "ellipse"];
 ```
 
-#### `RadialExtent` [#core-radial-extent]
+#### `RadialExtent` [#core-type-radial-extent]
 
 ```ts
 type RadialExtent = typeof RADIAL_EXTENTS[number];
 ```
 
-#### `radialExtentSize` [#core-radial-extent-size]
+#### `radialExtentSize` [#core-fn-radial-extent-size]
 
 ```ts
 function radialExtentSize(extent: "closest-side" | "farthest-side" | "closest-corner" | "farthest-corner"): RadialExtentSize;
@@ -451,7 +451,7 @@ function radialExtentSize(extent: "closest-side" | "farthest-side" | "closest-co
 | --- | --- | --- |
 | `extent` | `"closest-side" \| "farthest-side" \| "closest-corner" \| "farthest-corner"` | No |
 
-#### `RadialExtentSize` [#core-radial-extent-size]
+#### `RadialExtentSize` [#core-interface-radial-extent-size]
 
 ```ts
 interface RadialExtentSize {
@@ -460,13 +460,13 @@ interface RadialExtentSize {
 }
 ```
 
-#### `RadialGradient` [#core-radial-gradient]
+#### `RadialGradient` [#core-type-radial-gradient]
 
 ```ts
 type RadialGradient = CircleRadialGradient | EllipseRadialGradient | UnspecifiedShapeRadialGradient;
 ```
 
-#### `RadialGradientBase` [#core-radial-gradient-base]
+#### `RadialGradientBase` [#core-interface-radial-gradient-base]
 
 ```ts
 interface RadialGradientBase extends GradientBase<RadialGradientStop> {
@@ -478,19 +478,19 @@ interface RadialGradientBase extends GradientBase<RadialGradientStop> {
 }
 ```
 
-#### `RadialShape` [#core-radial-shape]
+#### `RadialShape` [#core-type-radial-shape]
 
 ```ts
 type RadialShape = typeof RADIAL_SHAPES[number];
 ```
 
-#### `RadialSize` [#core-radial-size]
+#### `RadialSize` [#core-type-radial-size]
 
 ```ts
 type RadialSize = RadialExtentSize | CircleRadialRadiusSize | EllipseRadialRadiiSize;
 ```
 
-#### `UnspecifiedShapeRadialGradient` [#core-unspecified-shape-radial-gradient]
+#### `UnspecifiedShapeRadialGradient` [#core-interface-unspecified-shape-radial-gradient]
 
 ```ts
 interface UnspecifiedShapeRadialGradient extends RadialGradientBase {
@@ -506,7 +506,7 @@ interface UnspecifiedShapeRadialGradient extends RadialGradientBase {
 
 ### Stops & Color Hints [#core-stops-and-hints]
 
-#### `ColorHint` [#core-color-hint]
+#### `ColorHint` [#core-interface-color-hint]
 
 ```ts
 interface ColorHint<TPosition extends StopPosition> {
@@ -516,7 +516,7 @@ interface ColorHint<TPosition extends StopPosition> {
 }
 ```
 
-#### `ColorStop` [#core-color-stop]
+#### `ColorStop` [#core-interface-color-stop]
 
 ```ts
 interface ColorStop<TPosition extends StopPosition> {
@@ -527,13 +527,13 @@ interface ColorStop<TPosition extends StopPosition> {
 }
 ```
 
-#### `ConicGradientStop` [#core-conic-gradient-stop]
+#### `ConicGradientStop` [#core-type-conic-gradient-stop]
 
 ```ts
 type ConicGradientStop = GradientStop<AnglePercentage>;
 ```
 
-#### `createColorHint` [#core-create-color-hint]
+#### `createColorHint` [#core-fn-create-color-hint]
 
 ```ts
 function createColorHint<TPosition extends StopPosition>(input: CreateColorHintInput<TPosition>): ColorHint<TPosition>;
@@ -543,7 +543,7 @@ function createColorHint<TPosition extends StopPosition>(input: CreateColorHintI
 | --- | --- | --- |
 | `input` | `CreateColorHintInput<TPosition>` | No |
 
-#### `CreateColorHintInput` [#core-create-color-hint-input]
+#### `CreateColorHintInput` [#core-interface-create-color-hint-input]
 
 ```ts
 interface CreateColorHintInput<TPosition extends StopPosition> {
@@ -552,7 +552,7 @@ interface CreateColorHintInput<TPosition extends StopPosition> {
 }
 ```
 
-#### `createColorStop` [#core-create-color-stop]
+#### `createColorStop` [#core-fn-create-color-stop]
 
 ```ts
 function createColorStop(input: CreateColorStopWithoutPositionInput): ColorStop<never>;
@@ -564,13 +564,13 @@ function createColorStop<TPosition extends StopPosition>(input: CreateColorStopI
 | --- | --- | --- |
 | `input` | `CreateColorStopWithoutPositionInput` | No |
 
-#### `CreateColorStopInput` [#core-create-color-stop-input]
+#### `CreateColorStopInput` [#core-type-create-color-stop-input]
 
 ```ts
 type CreateColorStopInput<TPosition extends StopPosition> = CreateColorStopWithoutPositionInput | CreateColorStopWithPositionInput<TPosition>;
 ```
 
-#### `CreateColorStopWithoutPositionInput` [#core-create-color-stop-without-position-input]
+#### `CreateColorStopWithoutPositionInput` [#core-interface-create-color-stop-without-position-input]
 
 ```ts
 interface CreateColorStopWithoutPositionInput {
@@ -580,7 +580,7 @@ interface CreateColorStopWithoutPositionInput {
 }
 ```
 
-#### `CreateColorStopWithPositionInput` [#core-create-color-stop-with-position-input]
+#### `CreateColorStopWithPositionInput` [#core-interface-create-color-stop-with-position-input]
 
 ```ts
 interface CreateColorStopWithPositionInput<TPosition extends StopPosition> {
@@ -590,25 +590,25 @@ interface CreateColorStopWithPositionInput<TPosition extends StopPosition> {
 }
 ```
 
-#### `GRADIENT_STOP_KINDS` [#core-gradient-stop-kinds]
+#### `GRADIENT_STOP_KINDS` [#core-const-gradient-stop-kinds]
 
 ```ts
 const GRADIENT_STOP_KINDS: readonly ["color", "hint"];
 ```
 
-#### `GradientStop` [#core-gradient-stop]
+#### `GradientStop` [#core-type-gradient-stop]
 
 ```ts
 type GradientStop<TPosition extends StopPosition> = ColorStop<TPosition> | ColorHint<TPosition>;
 ```
 
-#### `GradientStopKind` [#core-gradient-stop-kind]
+#### `GradientStopKind` [#core-type-gradient-stop-kind]
 
 ```ts
 type GradientStopKind = typeof GRADIENT_STOP_KINDS[number];
 ```
 
-#### `isColorHint` [#core-is-color-hint]
+#### `isColorHint` [#core-fn-is-color-hint]
 
 ```ts
 function isColorHint<TPosition extends StopPosition>(stop: GradientStop<TPosition>): stop is ColorHint<TPosition>;
@@ -618,7 +618,7 @@ function isColorHint<TPosition extends StopPosition>(stop: GradientStop<TPositio
 | --- | --- | --- |
 | `stop` | `GradientStop<TPosition>` | No |
 
-#### `isColorStop` [#core-is-color-stop]
+#### `isColorStop` [#core-fn-is-color-stop]
 
 ```ts
 function isColorStop<TPosition extends StopPosition>(stop: GradientStop<TPosition>): stop is ColorStop<TPosition>;
@@ -628,13 +628,13 @@ function isColorStop<TPosition extends StopPosition>(stop: GradientStop<TPositio
 | --- | --- | --- |
 | `stop` | `GradientStop<TPosition>` | No |
 
-#### `LinearGradientStop` [#core-linear-gradient-stop]
+#### `LinearGradientStop` [#core-type-linear-gradient-stop]
 
 ```ts
 type LinearGradientStop = GradientStop<LengthPercentage>;
 ```
 
-#### `RadialGradientStop` [#core-radial-gradient-stop]
+#### `RadialGradientStop` [#core-type-radial-gradient-stop]
 
 ```ts
 type RadialGradientStop = GradientStop<LengthPercentage>;
@@ -642,25 +642,25 @@ type RadialGradientStop = GradientStop<LengthPercentage>;
 
 ### Colors (sRGB / HSL) [#core-colors]
 
-#### `Color` [#core-color]
+#### `Color` [#core-type-color]
 
 ```ts
 type Color = SrgbColor | HslColor;
 ```
 
-#### `COLOR_SPACES` [#core-color-spaces]
+#### `COLOR_SPACES` [#core-const-color-spaces]
 
 ```ts
 const COLOR_SPACES: readonly ["srgb", "hsl"];
 ```
 
-#### `ColorSpace` [#core-color-space]
+#### `ColorSpace` [#core-type-color-space]
 
 ```ts
 type ColorSpace = typeof COLOR_SPACES[number];
 ```
 
-#### `hsl` [#core-hsl]
+#### `hsl` [#core-fn-hsl]
 
 ```ts
 function hsl(h: number, s: number, l: number, alpha: number): HslColor;
@@ -673,7 +673,7 @@ function hsl(h: number, s: number, l: number, alpha: number): HslColor;
 | `l` | `number` | No |
 | `alpha` | `number` | No |
 
-#### `HslColor` [#core-hsl-color]
+#### `HslColor` [#core-interface-hsl-color]
 
 ```ts
 interface HslColor {
@@ -685,7 +685,7 @@ interface HslColor {
 }
 ```
 
-#### `isColorSpace` [#core-is-color-space]
+#### `isColorSpace` [#core-fn-is-color-space]
 
 ```ts
 function isColorSpace(value: unknown): value is "srgb" | "hsl";
@@ -695,7 +695,7 @@ function isColorSpace(value: unknown): value is "srgb" | "hsl";
 | --- | --- | --- |
 | `value` | `unknown` | No |
 
-#### `isHslColor` [#core-is-hsl-color]
+#### `isHslColor` [#core-fn-is-hsl-color]
 
 ```ts
 function isHslColor(color: Color): color is HslColor;
@@ -705,7 +705,7 @@ function isHslColor(color: Color): color is HslColor;
 | --- | --- | --- |
 | `color` | `Color` | No |
 
-#### `isSrgbColor` [#core-is-srgb-color]
+#### `isSrgbColor` [#core-fn-is-srgb-color]
 
 ```ts
 function isSrgbColor(color: Color): color is SrgbColor;
@@ -715,7 +715,7 @@ function isSrgbColor(color: Color): color is SrgbColor;
 | --- | --- | --- |
 | `color` | `Color` | No |
 
-#### `srgb` [#core-srgb]
+#### `srgb` [#core-fn-srgb]
 
 ```ts
 function srgb(r: number, g: number, b: number, alpha: number): SrgbColor;
@@ -728,7 +728,7 @@ function srgb(r: number, g: number, b: number, alpha: number): SrgbColor;
 | `b` | `number` | No |
 | `alpha` | `number` | No |
 
-#### `SrgbColor` [#core-srgb-color]
+#### `SrgbColor` [#core-interface-srgb-color]
 
 ```ts
 interface SrgbColor {
@@ -742,7 +742,7 @@ interface SrgbColor {
 
 ### Positions [#core-positions]
 
-#### `gradientPosition` [#core-gradient-position]
+#### `gradientPosition` [#core-fn-gradient-position]
 
 ```ts
 function gradientPosition(x: HorizontalPosition, y: VerticalPosition): GradientPosition;
@@ -753,7 +753,7 @@ function gradientPosition(x: HorizontalPosition, y: VerticalPosition): GradientP
 | `x` | `HorizontalPosition` | No |
 | `y` | `VerticalPosition` | No |
 
-#### `GradientPosition` [#core-gradient-position]
+#### `GradientPosition` [#core-interface-gradient-position]
 
 ```ts
 interface GradientPosition {
@@ -762,19 +762,19 @@ interface GradientPosition {
 }
 ```
 
-#### `HORIZONTAL_POSITION_EDGES` [#core-horizontal-position-edges]
+#### `HORIZONTAL_POSITION_EDGES` [#core-const-horizontal-position-edges]
 
 ```ts
 const HORIZONTAL_POSITION_EDGES: readonly ["left", "right"];
 ```
 
-#### `HORIZONTAL_POSITION_KEYWORDS` [#core-horizontal-position-keywords]
+#### `HORIZONTAL_POSITION_KEYWORDS` [#core-const-horizontal-position-keywords]
 
 ```ts
 const HORIZONTAL_POSITION_KEYWORDS: readonly ["left", "center", "right"];
 ```
 
-#### `horizontalEdgeOffset` [#core-horizontal-edge-offset]
+#### `horizontalEdgeOffset` [#core-fn-horizontal-edge-offset]
 
 ```ts
 function horizontalEdgeOffset(edge: "left" | "right", offset: LengthPercentage): HorizontalPositionEdgeOffset;
@@ -785,7 +785,7 @@ function horizontalEdgeOffset(edge: "left" | "right", offset: LengthPercentage):
 | `edge` | `"left" \| "right"` | No |
 | `offset` | `LengthPercentage` | No |
 
-#### `horizontalKeyword` [#core-horizontal-keyword]
+#### `horizontalKeyword` [#core-fn-horizontal-keyword]
 
 ```ts
 function horizontalKeyword(keyword: "left" | "center" | "right"): HorizontalPositionKeywordValue;
@@ -795,19 +795,19 @@ function horizontalKeyword(keyword: "left" | "center" | "right"): HorizontalPosi
 | --- | --- | --- |
 | `keyword` | `"left" \| "center" \| "right"` | No |
 
-#### `HorizontalPosition` [#core-horizontal-position]
+#### `HorizontalPosition` [#core-type-horizontal-position]
 
 ```ts
 type HorizontalPosition = PositionValue | HorizontalPositionKeywordValue | HorizontalPositionEdgeOffset;
 ```
 
-#### `HorizontalPositionEdge` [#core-horizontal-position-edge]
+#### `HorizontalPositionEdge` [#core-type-horizontal-position-edge]
 
 ```ts
 type HorizontalPositionEdge = typeof HORIZONTAL_POSITION_EDGES[number];
 ```
 
-#### `HorizontalPositionEdgeOffset` [#core-horizontal-position-edge-offset]
+#### `HorizontalPositionEdgeOffset` [#core-interface-horizontal-position-edge-offset]
 
 ```ts
 interface HorizontalPositionEdgeOffset {
@@ -817,13 +817,13 @@ interface HorizontalPositionEdgeOffset {
 }
 ```
 
-#### `HorizontalPositionKeyword` [#core-horizontal-position-keyword]
+#### `HorizontalPositionKeyword` [#core-type-horizontal-position-keyword]
 
 ```ts
 type HorizontalPositionKeyword = typeof HORIZONTAL_POSITION_KEYWORDS[number];
 ```
 
-#### `HorizontalPositionKeywordValue` [#core-horizontal-position-keyword-value]
+#### `HorizontalPositionKeywordValue` [#core-interface-horizontal-position-keyword-value]
 
 ```ts
 interface HorizontalPositionKeywordValue {
@@ -832,7 +832,7 @@ interface HorizontalPositionKeywordValue {
 }
 ```
 
-#### `isHorizontalPositionEdgeOffset` [#core-is-horizontal-position-edge-offset]
+#### `isHorizontalPositionEdgeOffset` [#core-fn-is-horizontal-position-edge-offset]
 
 ```ts
 function isHorizontalPositionEdgeOffset(position: HorizontalPosition): position is HorizontalPositionEdgeOffset;
@@ -842,7 +842,7 @@ function isHorizontalPositionEdgeOffset(position: HorizontalPosition): position 
 | --- | --- | --- |
 | `position` | `HorizontalPosition` | No |
 
-#### `isHorizontalPositionKeyword` [#core-is-horizontal-position-keyword]
+#### `isHorizontalPositionKeyword` [#core-fn-is-horizontal-position-keyword]
 
 ```ts
 function isHorizontalPositionKeyword(position: HorizontalPosition): position is HorizontalPositionKeywordValue;
@@ -852,7 +852,7 @@ function isHorizontalPositionKeyword(position: HorizontalPosition): position is 
 | --- | --- | --- |
 | `position` | `HorizontalPosition` | No |
 
-#### `isPositionValue` [#core-is-position-value]
+#### `isPositionValue` [#core-fn-is-position-value]
 
 ```ts
 function isPositionValue(position: PositionValue | HorizontalPositionKeywordValue | HorizontalPositionEdgeOffset | VerticalPositionKeywordValue | VerticalPositionEdgeOffset): position is PositionValue;
@@ -862,7 +862,7 @@ function isPositionValue(position: PositionValue | HorizontalPositionKeywordValu
 | --- | --- | --- |
 | `position` | `PositionValue \| HorizontalPositionKeywordValue \| HorizontalPositionEdgeOffset \| VerticalPositionKeywordValue \| VerticalPositionEdgeOffset` | No |
 
-#### `isVerticalPositionEdgeOffset` [#core-is-vertical-position-edge-offset]
+#### `isVerticalPositionEdgeOffset` [#core-fn-is-vertical-position-edge-offset]
 
 ```ts
 function isVerticalPositionEdgeOffset(position: VerticalPosition): position is VerticalPositionEdgeOffset;
@@ -872,7 +872,7 @@ function isVerticalPositionEdgeOffset(position: VerticalPosition): position is V
 | --- | --- | --- |
 | `position` | `VerticalPosition` | No |
 
-#### `isVerticalPositionKeyword` [#core-is-vertical-position-keyword]
+#### `isVerticalPositionKeyword` [#core-fn-is-vertical-position-keyword]
 
 ```ts
 function isVerticalPositionKeyword(position: VerticalPosition): position is VerticalPositionKeywordValue;
@@ -882,7 +882,7 @@ function isVerticalPositionKeyword(position: VerticalPosition): position is Vert
 | --- | --- | --- |
 | `position` | `VerticalPosition` | No |
 
-#### `positionValue` [#core-position-value]
+#### `positionValue` [#core-fn-position-value]
 
 ```ts
 function positionValue(value: LengthPercentage): PositionValue;
@@ -892,7 +892,7 @@ function positionValue(value: LengthPercentage): PositionValue;
 | --- | --- | --- |
 | `value` | `LengthPercentage` | No |
 
-#### `PositionValue` [#core-position-value]
+#### `PositionValue` [#core-interface-position-value]
 
 ```ts
 interface PositionValue {
@@ -901,19 +901,19 @@ interface PositionValue {
 }
 ```
 
-#### `VERTICAL_POSITION_EDGES` [#core-vertical-position-edges]
+#### `VERTICAL_POSITION_EDGES` [#core-const-vertical-position-edges]
 
 ```ts
 const VERTICAL_POSITION_EDGES: readonly ["top", "bottom"];
 ```
 
-#### `VERTICAL_POSITION_KEYWORDS` [#core-vertical-position-keywords]
+#### `VERTICAL_POSITION_KEYWORDS` [#core-const-vertical-position-keywords]
 
 ```ts
 const VERTICAL_POSITION_KEYWORDS: readonly ["top", "center", "bottom"];
 ```
 
-#### `verticalEdgeOffset` [#core-vertical-edge-offset]
+#### `verticalEdgeOffset` [#core-fn-vertical-edge-offset]
 
 ```ts
 function verticalEdgeOffset(edge: "top" | "bottom", offset: LengthPercentage): VerticalPositionEdgeOffset;
@@ -924,7 +924,7 @@ function verticalEdgeOffset(edge: "top" | "bottom", offset: LengthPercentage): V
 | `edge` | `"top" \| "bottom"` | No |
 | `offset` | `LengthPercentage` | No |
 
-#### `verticalKeyword` [#core-vertical-keyword]
+#### `verticalKeyword` [#core-fn-vertical-keyword]
 
 ```ts
 function verticalKeyword(keyword: "center" | "top" | "bottom"): VerticalPositionKeywordValue;
@@ -934,19 +934,19 @@ function verticalKeyword(keyword: "center" | "top" | "bottom"): VerticalPosition
 | --- | --- | --- |
 | `keyword` | `"center" \| "top" \| "bottom"` | No |
 
-#### `VerticalPosition` [#core-vertical-position]
+#### `VerticalPosition` [#core-type-vertical-position]
 
 ```ts
 type VerticalPosition = PositionValue | VerticalPositionKeywordValue | VerticalPositionEdgeOffset;
 ```
 
-#### `VerticalPositionEdge` [#core-vertical-position-edge]
+#### `VerticalPositionEdge` [#core-type-vertical-position-edge]
 
 ```ts
 type VerticalPositionEdge = typeof VERTICAL_POSITION_EDGES[number];
 ```
 
-#### `VerticalPositionEdgeOffset` [#core-vertical-position-edge-offset]
+#### `VerticalPositionEdgeOffset` [#core-interface-vertical-position-edge-offset]
 
 ```ts
 interface VerticalPositionEdgeOffset {
@@ -956,13 +956,13 @@ interface VerticalPositionEdgeOffset {
 }
 ```
 
-#### `VerticalPositionKeyword` [#core-vertical-position-keyword]
+#### `VerticalPositionKeyword` [#core-type-vertical-position-keyword]
 
 ```ts
 type VerticalPositionKeyword = typeof VERTICAL_POSITION_KEYWORDS[number];
 ```
 
-#### `VerticalPositionKeywordValue` [#core-vertical-position-keyword-value]
+#### `VerticalPositionKeywordValue` [#core-interface-vertical-position-keyword-value]
 
 ```ts
 interface VerticalPositionKeywordValue {
@@ -973,7 +973,7 @@ interface VerticalPositionKeywordValue {
 
 ### Units (Angle / Length / Percentage) [#core-units]
 
-#### `angle` [#core-angle]
+#### `angle` [#core-fn-angle]
 
 ```ts
 function angle(value: number, unit: "deg" | "rad" | "grad" | "turn"): Angle;
@@ -984,7 +984,7 @@ function angle(value: number, unit: "deg" | "rad" | "grad" | "turn"): Angle;
 | `value` | `number` | No |
 | `unit` | `"deg" \| "rad" \| "grad" \| "turn"` | No |
 
-#### `Angle` [#core-angle]
+#### `Angle` [#core-interface-angle]
 
 ```ts
 interface Angle {
@@ -993,25 +993,25 @@ interface Angle {
 }
 ```
 
-#### `ANGLE_UNITS` [#core-angle-units]
+#### `ANGLE_UNITS` [#core-const-angle-units]
 
 ```ts
 const ANGLE_UNITS: readonly ["deg", "rad", "grad", "turn"];
 ```
 
-#### `AnglePercentage` [#core-angle-percentage]
+#### `AnglePercentage` [#core-type-angle-percentage]
 
 ```ts
 type AnglePercentage = Angle | Percentage;
 ```
 
-#### `AngleUnit` [#core-angle-unit]
+#### `AngleUnit` [#core-type-angle-unit]
 
 ```ts
 type AngleUnit = typeof ANGLE_UNITS[number];
 ```
 
-#### `isAngle` [#core-is-angle]
+#### `isAngle` [#core-fn-is-angle]
 
 ```ts
 function isAngle(value: StopPosition): value is Angle;
@@ -1021,7 +1021,7 @@ function isAngle(value: StopPosition): value is Angle;
 | --- | --- | --- |
 | `value` | `StopPosition` | No |
 
-#### `isAnglePercentage` [#core-is-angle-percentage]
+#### `isAnglePercentage` [#core-fn-is-angle-percentage]
 
 ```ts
 function isAnglePercentage(value: StopPosition): value is AnglePercentage;
@@ -1031,7 +1031,7 @@ function isAnglePercentage(value: StopPosition): value is AnglePercentage;
 | --- | --- | --- |
 | `value` | `StopPosition` | No |
 
-#### `isAngleUnit` [#core-is-angle-unit]
+#### `isAngleUnit` [#core-fn-is-angle-unit]
 
 ```ts
 function isAngleUnit(value: unknown): value is "deg" | "rad" | "grad" | "turn";
@@ -1041,7 +1041,7 @@ function isAngleUnit(value: unknown): value is "deg" | "rad" | "grad" | "turn";
 | --- | --- | --- |
 | `value` | `unknown` | No |
 
-#### `isLength` [#core-is-length]
+#### `isLength` [#core-fn-is-length]
 
 ```ts
 function isLength(value: StopPosition): value is Length;
@@ -1051,7 +1051,7 @@ function isLength(value: StopPosition): value is Length;
 | --- | --- | --- |
 | `value` | `StopPosition` | No |
 
-#### `isLengthPercentage` [#core-is-length-percentage]
+#### `isLengthPercentage` [#core-fn-is-length-percentage]
 
 ```ts
 function isLengthPercentage(value: StopPosition): value is LengthPercentage;
@@ -1061,7 +1061,7 @@ function isLengthPercentage(value: StopPosition): value is LengthPercentage;
 | --- | --- | --- |
 | `value` | `StopPosition` | No |
 
-#### `isLengthUnit` [#core-is-length-unit]
+#### `isLengthUnit` [#core-fn-is-length-unit]
 
 ```ts
 function isLengthUnit(value: unknown): value is "px" | "em" | "rem" | "vw" | "vh" | "vmin" | "vmax" | "cm" | "mm" | "in" | "pt" | "pc";
@@ -1071,7 +1071,7 @@ function isLengthUnit(value: unknown): value is "px" | "em" | "rem" | "vw" | "vh
 | --- | --- | --- |
 | `value` | `unknown` | No |
 
-#### `isPercentage` [#core-is-percentage]
+#### `isPercentage` [#core-fn-is-percentage]
 
 ```ts
 function isPercentage(value: StopPosition): value is Percentage;
@@ -1081,7 +1081,7 @@ function isPercentage(value: StopPosition): value is Percentage;
 | --- | --- | --- |
 | `value` | `StopPosition` | No |
 
-#### `isPercentageUnit` [#core-is-percentage-unit]
+#### `isPercentageUnit` [#core-fn-is-percentage-unit]
 
 ```ts
 function isPercentageUnit(value: unknown): value is "%";
@@ -1091,7 +1091,7 @@ function isPercentageUnit(value: unknown): value is "%";
 | --- | --- | --- |
 | `value` | `unknown` | No |
 
-#### `length` [#core-length]
+#### `length` [#core-fn-length]
 
 ```ts
 function length(value: number, unit: "px" | "em" | "rem" | "vw" | "vh" | "vmin" | "vmax" | "cm" | "mm" | "in" | "pt" | "pc"): Length;
@@ -1102,7 +1102,7 @@ function length(value: number, unit: "px" | "em" | "rem" | "vw" | "vh" | "vmin" 
 | `value` | `number` | No |
 | `unit` | `"px" \| "em" \| "rem" \| "vw" \| "vh" \| "vmin" \| "vmax" \| "cm" \| "mm" \| "in" \| "pt" \| "pc"` | No |
 
-#### `Length` [#core-length]
+#### `Length` [#core-interface-length]
 
 ```ts
 interface Length {
@@ -1111,25 +1111,25 @@ interface Length {
 }
 ```
 
-#### `LENGTH_UNITS` [#core-length-units]
+#### `LENGTH_UNITS` [#core-const-length-units]
 
 ```ts
 const LENGTH_UNITS: readonly ["px", "em", "rem", "vw", "vh", "vmin", "vmax", "cm", "mm", "in", "pt", "pc"];
 ```
 
-#### `LengthPercentage` [#core-length-percentage]
+#### `LengthPercentage` [#core-type-length-percentage]
 
 ```ts
 type LengthPercentage = Length | Percentage;
 ```
 
-#### `LengthUnit` [#core-length-unit]
+#### `LengthUnit` [#core-type-length-unit]
 
 ```ts
 type LengthUnit = typeof LENGTH_UNITS[number];
 ```
 
-#### `percentage` [#core-percentage]
+#### `percentage` [#core-fn-percentage]
 
 ```ts
 function percentage(value: number): Percentage;
@@ -1139,7 +1139,7 @@ function percentage(value: number): Percentage;
 | --- | --- | --- |
 | `value` | `number` | No |
 
-#### `Percentage` [#core-percentage]
+#### `Percentage` [#core-interface-percentage]
 
 ```ts
 interface Percentage {
@@ -1148,19 +1148,19 @@ interface Percentage {
 }
 ```
 
-#### `PERCENTAGE_UNIT` [#core-percentage-unit]
+#### `PERCENTAGE_UNIT` [#core-const-percentage-unit]
 
 ```ts
 const PERCENTAGE_UNIT: "%";
 ```
 
-#### `PercentageUnit` [#core-percentage-unit]
+#### `PercentageUnit` [#core-type-percentage-unit]
 
 ```ts
 type PercentageUnit = typeof PERCENTAGE_UNIT;
 ```
 
-#### `StopPosition` [#core-stop-position]
+#### `StopPosition` [#core-type-stop-position]
 
 ```ts
 type StopPosition = Length | Percentage | Angle;
@@ -1168,7 +1168,7 @@ type StopPosition = Length | Percentage | Angle;
 
 ### Immutable Editing Operations [#core-editing-operations]
 
-#### `addStop` [#core-add-stop]
+#### `addStop` [#core-fn-add-stop]
 
 ```ts
 function addStop<TGradient extends Gradient>(gradient: TGradient, stop: NoInfer<GradientStopOf<TGradient>>, options?: AddStopOptions): GradientOperationResult<GradientVariantOf<TGradient>>;
@@ -1180,7 +1180,7 @@ function addStop<TGradient extends Gradient>(gradient: TGradient, stop: NoInfer<
 | `stop` | `NoInfer<GradientStopOf<TGradient>>` | No |
 | `options` | `AddStopOptions` | Yes |
 
-#### `AddStopOptions` [#core-add-stop-options]
+#### `AddStopOptions` [#core-interface-add-stop-options]
 
 ```ts
 interface AddStopOptions {
@@ -1188,13 +1188,13 @@ interface AddStopOptions {
 }
 ```
 
-#### `ConicIncompatibleStopStrategy` [#core-conic-incompatible-stop-strategy]
+#### `ConicIncompatibleStopStrategy` [#core-type-conic-incompatible-stop-strategy]
 
 ```ts
 type ConicIncompatibleStopStrategy = "error" | "drop";
 ```
 
-#### `duplicateStop` [#core-duplicate-stop]
+#### `duplicateStop` [#core-fn-duplicate-stop]
 
 ```ts
 function duplicateStop<TGradient extends Gradient>(gradient: TGradient, stopId: string, options: NoInfer<DuplicateStopOptions<StopPositionOf<TGradient>>>): GradientOperationResult<GradientVariantOf<TGradient>>;
@@ -1206,7 +1206,7 @@ function duplicateStop<TGradient extends Gradient>(gradient: TGradient, stopId: 
 | `stopId` | `string` | No |
 | `options` | `NoInfer<DuplicateStopOptions<StopPositionOf<TGradient>>>` | No |
 
-#### `DuplicateStopOptions` [#core-duplicate-stop-options]
+#### `DuplicateStopOptions` [#core-interface-duplicate-stop-options]
 
 ```ts
 interface DuplicateStopOptions<TPosition extends StopPosition> {
@@ -1216,19 +1216,19 @@ interface DuplicateStopOptions<TPosition extends StopPosition> {
 }
 ```
 
-#### `GRADIENT_OPERATION_ERROR_CODES` [#core-gradient-operation-error-codes]
+#### `GRADIENT_OPERATION_ERROR_CODES` [#core-const-gradient-operation-error-codes]
 
 ```ts
 const GRADIENT_OPERATION_ERROR_CODES: readonly ["STOP_NOT_FOUND", "DUPLICATE_STOP_ID", "INVALID_STOP_ID", "INVALID_STOP_INDEX", "INVALID_STOP_PATCH", "INCOMPATIBLE_STOP_POSITION", "INVALID_GEOMETRY"];
 ```
 
-#### `GradientByKind` [#core-gradient-by-kind]
+#### `GradientByKind` [#core-type-gradient-by-kind]
 
 ```ts
 type GradientByKind<TKind extends GradientKind> = TKind extends "linear" ? LinearGradient : TKind extends "radial" ? RadialGradient : ConicGradient;
 ```
 
-#### `GradientOperationError` [#core-gradient-operation-error]
+#### `GradientOperationError` [#core-interface-gradient-operation-error]
 
 ```ts
 interface GradientOperationError {
@@ -1239,13 +1239,13 @@ interface GradientOperationError {
 }
 ```
 
-#### `GradientOperationErrorCode` [#core-gradient-operation-error-code]
+#### `GradientOperationErrorCode` [#core-type-gradient-operation-error-code]
 
 ```ts
 type GradientOperationErrorCode = typeof GRADIENT_OPERATION_ERROR_CODES[number];
 ```
 
-#### `GradientOperationFailure` [#core-gradient-operation-failure]
+#### `GradientOperationFailure` [#core-interface-gradient-operation-failure]
 
 ```ts
 interface GradientOperationFailure {
@@ -1254,13 +1254,13 @@ interface GradientOperationFailure {
 }
 ```
 
-#### `GradientOperationResult` [#core-gradient-operation-result]
+#### `GradientOperationResult` [#core-type-gradient-operation-result]
 
 ```ts
 type GradientOperationResult<TGradient extends Gradient> = GradientOperationSuccess<TGradient> | GradientOperationFailure;
 ```
 
-#### `GradientOperationSuccess` [#core-gradient-operation-success]
+#### `GradientOperationSuccess` [#core-interface-gradient-operation-success]
 
 ```ts
 interface GradientOperationSuccess<TGradient extends Gradient> {
@@ -1269,13 +1269,13 @@ interface GradientOperationSuccess<TGradient extends Gradient> {
 }
 ```
 
-#### `GradientStopOf` [#core-gradient-stop-of]
+#### `GradientStopOf` [#core-type-gradient-stop-of]
 
 ```ts
 type GradientStopOf<TGradient extends Gradient> = GradientStop<StopPositionOf<TGradient>>;
 ```
 
-#### `GradientStopPatch` [#core-gradient-stop-patch]
+#### `GradientStopPatch` [#core-interface-gradient-stop-patch]
 
 ```ts
 interface GradientStopPatch<TPosition extends StopPosition> {
@@ -1286,19 +1286,19 @@ interface GradientStopPatch<TPosition extends StopPosition> {
 }
 ```
 
-#### `GradientVariantOf` [#core-gradient-variant-of]
+#### `GradientVariantOf` [#core-type-gradient-variant-of]
 
 ```ts
 type GradientVariantOf<TGradient extends Gradient> = TGradient extends LinearGradient ? LinearGradient : TGradient extends CircleRadialGradient ? CircleRadialGradient : TGradient extends EllipseRadialGradient ? EllipseRadialGradient : TGradient extends UnspecifiedShapeRadialGradient ? UnspecifiedShapeRadialGradient : TGradient extends RadialGradient ? RadialGradient : TGradient extends ConicGradient ? ConicGradient : never;
 ```
 
-#### `IncompatibleStopPositionStrategy` [#core-incompatible-stop-position-strategy]
+#### `IncompatibleStopPositionStrategy` [#core-type-incompatible-stop-position-strategy]
 
 ```ts
 type IncompatibleStopPositionStrategy = LinearRadialIncompatibleStopStrategy | ConicIncompatibleStopStrategy;
 ```
 
-#### `isGradientOperationFailure` [#core-is-gradient-operation-failure]
+#### `isGradientOperationFailure` [#core-fn-is-gradient-operation-failure]
 
 ```ts
 function isGradientOperationFailure<TGradient extends Gradient>(result: GradientOperationResult<TGradient>): result is GradientOperationFailure;
@@ -1308,7 +1308,7 @@ function isGradientOperationFailure<TGradient extends Gradient>(result: Gradient
 | --- | --- | --- |
 | `result` | `GradientOperationResult<TGradient>` | No |
 
-#### `isGradientOperationSuccess` [#core-is-gradient-operation-success]
+#### `isGradientOperationSuccess` [#core-fn-is-gradient-operation-success]
 
 ```ts
 function isGradientOperationSuccess<TGradient extends Gradient>(result: GradientOperationResult<TGradient>): result is GradientOperationSuccess<TGradient>;
@@ -1318,13 +1318,13 @@ function isGradientOperationSuccess<TGradient extends Gradient>(result: Gradient
 | --- | --- | --- |
 | `result` | `GradientOperationResult<TGradient>` | No |
 
-#### `LinearRadialIncompatibleStopStrategy` [#core-linear-radial-incompatible-stop-strategy]
+#### `LinearRadialIncompatibleStopStrategy` [#core-type-linear-radial-incompatible-stop-strategy]
 
 ```ts
 type LinearRadialIncompatibleStopStrategy = "error" | "convert-angle" | "drop";
 ```
 
-#### `moveStop` [#core-move-stop]
+#### `moveStop` [#core-fn-move-stop]
 
 ```ts
 function moveStop<TGradient extends Gradient>(gradient: TGradient, stopId: string, toIndex: number): GradientOperationResult<GradientVariantOf<TGradient>>;
@@ -1336,7 +1336,7 @@ function moveStop<TGradient extends Gradient>(gradient: TGradient, stopId: strin
 | `stopId` | `string` | No |
 | `toIndex` | `number` | No |
 
-#### `removeStop` [#core-remove-stop]
+#### `removeStop` [#core-fn-remove-stop]
 
 ```ts
 function removeStop<TGradient extends Gradient>(gradient: TGradient, stopId: string): GradientOperationResult<GradientVariantOf<TGradient>>;
@@ -1347,7 +1347,7 @@ function removeStop<TGradient extends Gradient>(gradient: TGradient, stopId: str
 | `gradient` | `TGradient` | No |
 | `stopId` | `string` | No |
 
-#### `SetCircleRadialGradientKindOptions` [#core-set-circle-radial-gradient-kind-options]
+#### `SetCircleRadialGradientKindOptions` [#core-interface-set-circle-radial-gradient-kind-options]
 
 ```ts
 interface SetCircleRadialGradientKindOptions extends SetRadialGradientKindBaseOptions {
@@ -1360,7 +1360,7 @@ interface SetCircleRadialGradientKindOptions extends SetRadialGradientKindBaseOp
 }
 ```
 
-#### `SetConicGradientKindOptions` [#core-set-conic-gradient-kind-options]
+#### `SetConicGradientKindOptions` [#core-interface-set-conic-gradient-kind-options]
 
 ```ts
 interface SetConicGradientKindOptions {
@@ -1373,7 +1373,7 @@ interface SetConicGradientKindOptions {
 }
 ```
 
-#### `SetEllipseRadialGradientKindOptions` [#core-set-ellipse-radial-gradient-kind-options]
+#### `SetEllipseRadialGradientKindOptions` [#core-interface-set-ellipse-radial-gradient-kind-options]
 
 ```ts
 interface SetEllipseRadialGradientKindOptions extends SetRadialGradientKindBaseOptions {
@@ -1386,7 +1386,7 @@ interface SetEllipseRadialGradientKindOptions extends SetRadialGradientKindBaseO
 }
 ```
 
-#### `setGradientKind` [#core-set-gradient-kind]
+#### `setGradientKind` [#core-fn-set-gradient-kind]
 
 ```ts
 function setGradientKind(gradient: Gradient, kind: "linear", options?: SetLinearGradientKindOptions): GradientOperationResult<LinearGradient>;
@@ -1404,13 +1404,13 @@ function setGradientKind<TKind extends "linear" | "radial" | "conic">(gradient: 
 | `kind` | `"linear"` | No |
 | `options` | `SetLinearGradientKindOptions` | Yes |
 
-#### `SetGradientKindOptions` [#core-set-gradient-kind-options]
+#### `SetGradientKindOptions` [#core-type-set-gradient-kind-options]
 
 ```ts
 type SetGradientKindOptions<TKind extends GradientKind> = [TKind] extends [never] ? never : [TKind] extends ["linear"] ? SetLinearGradientKindOptions : [TKind] extends ["radial"] ? SetRadialGradientKindOptions : [TKind] extends ["conic"] ? SetConicGradientKindOptions : [TKind] extends ["linear" | "radial"] ? SetLinearRadialSharedGradientKindOptions : [TKind] extends ["radial" | "conic"] ? SetRadialConicSharedGradientKindOptions : SetSharedGradientKindOptions;
 ```
 
-#### `SetLinearGradientKindOptions` [#core-set-linear-gradient-kind-options]
+#### `SetLinearGradientKindOptions` [#core-interface-set-linear-gradient-kind-options]
 
 ```ts
 interface SetLinearGradientKindOptions {
@@ -1423,7 +1423,7 @@ interface SetLinearGradientKindOptions {
 }
 ```
 
-#### `SetLinearRadialSharedGradientKindOptions` [#core-set-linear-radial-shared-gradient-kind-options]
+#### `SetLinearRadialSharedGradientKindOptions` [#core-interface-set-linear-radial-shared-gradient-kind-options]
 
 ```ts
 interface SetLinearRadialSharedGradientKindOptions {
@@ -1436,7 +1436,7 @@ interface SetLinearRadialSharedGradientKindOptions {
 }
 ```
 
-#### `SetRadialConicSharedGradientKindOptions` [#core-set-radial-conic-shared-gradient-kind-options]
+#### `SetRadialConicSharedGradientKindOptions` [#core-interface-set-radial-conic-shared-gradient-kind-options]
 
 ```ts
 interface SetRadialConicSharedGradientKindOptions {
@@ -1449,7 +1449,7 @@ interface SetRadialConicSharedGradientKindOptions {
 }
 ```
 
-#### `SetRadialGradientKindBaseOptions` [#core-set-radial-gradient-kind-base-options]
+#### `SetRadialGradientKindBaseOptions` [#core-interface-set-radial-gradient-kind-base-options]
 
 ```ts
 interface SetRadialGradientKindBaseOptions {
@@ -1460,13 +1460,13 @@ interface SetRadialGradientKindBaseOptions {
 }
 ```
 
-#### `SetRadialGradientKindOptions` [#core-set-radial-gradient-kind-options]
+#### `SetRadialGradientKindOptions` [#core-type-set-radial-gradient-kind-options]
 
 ```ts
 type SetRadialGradientKindOptions = SetCircleRadialGradientKindOptions | SetEllipseRadialGradientKindOptions | SetUnspecifiedShapeRadialGradientKindOptions;
 ```
 
-#### `setRepeating` [#core-set-repeating]
+#### `setRepeating` [#core-fn-set-repeating]
 
 ```ts
 function setRepeating<TGradient extends Gradient>(gradient: TGradient, repeating: boolean): GradientOperationResult<GradientVariantOf<TGradient>>;
@@ -1477,7 +1477,7 @@ function setRepeating<TGradient extends Gradient>(gradient: TGradient, repeating
 | `gradient` | `TGradient` | No |
 | `repeating` | `boolean` | No |
 
-#### `SetSharedGradientKindOptions` [#core-set-shared-gradient-kind-options]
+#### `SetSharedGradientKindOptions` [#core-interface-set-shared-gradient-kind-options]
 
 ```ts
 interface SetSharedGradientKindOptions {
@@ -1490,7 +1490,7 @@ interface SetSharedGradientKindOptions {
 }
 ```
 
-#### `SetUnspecifiedShapeRadialGradientKindOptions` [#core-set-unspecified-shape-radial-gradient-kind-options]
+#### `SetUnspecifiedShapeRadialGradientKindOptions` [#core-interface-set-unspecified-shape-radial-gradient-kind-options]
 
 ```ts
 interface SetUnspecifiedShapeRadialGradientKindOptions extends SetRadialGradientKindBaseOptions {
@@ -1503,13 +1503,13 @@ interface SetUnspecifiedShapeRadialGradientKindOptions extends SetRadialGradient
 }
 ```
 
-#### `StopPositionOf` [#core-stop-position-of]
+#### `StopPositionOf` [#core-type-stop-position-of]
 
 ```ts
 type StopPositionOf<TGradient extends Gradient> = [TGradient] extends [never] ? never : [TGradient] extends [LinearGradient | RadialGradient] ? LengthPercentage : [TGradient] extends [ConicGradient] ? AnglePercentage : Percentage;
 ```
 
-#### `updateStop` [#core-update-stop]
+#### `updateStop` [#core-fn-update-stop]
 
 ```ts
 function updateStop<TGradient extends Gradient>(gradient: TGradient, stopId: string, patch: NoInfer<GradientStopPatch<StopPositionOf<TGradient>>>): GradientOperationResult<GradientVariantOf<TGradient>>;
@@ -1523,37 +1523,37 @@ function updateStop<TGradient extends Gradient>(gradient: TGradient, stopId: str
 
 ### Normalization & Validation [#core-normalization-and-validation]
 
-#### `GRADIENT_VALIDATION_CODES` [#core-gradient-validation-codes]
+#### `GRADIENT_VALIDATION_CODES` [#core-const-gradient-validation-codes]
 
 ```ts
 const GRADIENT_VALIDATION_CODES: readonly GradientValidationCode[];
 ```
 
-#### `GRADIENT_VALIDATION_ERROR_CODES` [#core-gradient-validation-error-codes]
+#### `GRADIENT_VALIDATION_ERROR_CODES` [#core-const-gradient-validation-error-codes]
 
 ```ts
 const GRADIENT_VALIDATION_ERROR_CODES: readonly ["INVALID_GRADIENT", "INVALID_GRADIENT_ID", "INVALID_GRADIENT_KIND", "INVALID_REPEATING", "INVALID_STOPS", "INSUFFICIENT_COLOR_STOPS", "INVALID_STOP_ID", "DUPLICATE_STOP_ID", "INVALID_STOP_KIND", "INVALID_COLOR_HINT_PLACEMENT", "MISSING_COLOR_HINT_POSITION", "NON_FINITE_VALUE", "INVALID_UNIT", "INCOMPATIBLE_STOP_POSITION", "INVALID_COLOR", "INVALID_DIRECTION", "INVALID_POSITION", "INVALID_RADIAL_SHAPE", "INVALID_RADIAL_SIZE", "INCOMPATIBLE_RADIAL_SIZE", "NEGATIVE_RADIAL_SIZE"];
 ```
 
-#### `GRADIENT_VALIDATION_SEVERITIES` [#core-gradient-validation-severities]
+#### `GRADIENT_VALIDATION_SEVERITIES` [#core-const-gradient-validation-severities]
 
 ```ts
 const GRADIENT_VALIDATION_SEVERITIES: readonly ["error", "warning"];
 ```
 
-#### `GRADIENT_VALIDATION_WARNING_CODES` [#core-gradient-validation-warning-codes]
+#### `GRADIENT_VALIDATION_WARNING_CODES` [#core-const-gradient-validation-warning-codes]
 
 ```ts
 const GRADIENT_VALIDATION_WARNING_CODES: readonly ["UNORDERED_STOPS", "UNNORMALIZED_ANGLE", "COLOR_CHANNEL_OUT_OF_RANGE", "COLOR_HINT_OUT_OF_RANGE", "DEGENERATE_REPEATING_INTERVAL"];
 ```
 
-#### `GradientValidationCode` [#core-gradient-validation-code]
+#### `GradientValidationCode` [#core-type-gradient-validation-code]
 
 ```ts
 type GradientValidationCode = GradientValidationErrorCode | GradientValidationWarningCode;
 ```
 
-#### `GradientValidationError` [#core-gradient-validation-error]
+#### `GradientValidationError` [#core-interface-gradient-validation-error]
 
 ```ts
 interface GradientValidationError extends GradientValidationIssueBase {
@@ -1566,19 +1566,19 @@ interface GradientValidationError extends GradientValidationIssueBase {
 }
 ```
 
-#### `GradientValidationErrorCode` [#core-gradient-validation-error-code]
+#### `GradientValidationErrorCode` [#core-type-gradient-validation-error-code]
 
 ```ts
 type GradientValidationErrorCode = typeof GRADIENT_VALIDATION_ERROR_CODES[number];
 ```
 
-#### `GradientValidationIssue` [#core-gradient-validation-issue]
+#### `GradientValidationIssue` [#core-type-gradient-validation-issue]
 
 ```ts
 type GradientValidationIssue = GradientValidationError | GradientValidationWarning;
 ```
 
-#### `GradientValidationIssueBase` [#core-gradient-validation-issue-base]
+#### `GradientValidationIssueBase` [#core-interface-gradient-validation-issue-base]
 
 ```ts
 interface GradientValidationIssueBase {
@@ -1589,7 +1589,7 @@ interface GradientValidationIssueBase {
 }
 ```
 
-#### `GradientValidationResult` [#core-gradient-validation-result]
+#### `GradientValidationResult` [#core-interface-gradient-validation-result]
 
 ```ts
 interface GradientValidationResult {
@@ -1600,13 +1600,13 @@ interface GradientValidationResult {
 }
 ```
 
-#### `GradientValidationSeverity` [#core-gradient-validation-severity]
+#### `GradientValidationSeverity` [#core-type-gradient-validation-severity]
 
 ```ts
 type GradientValidationSeverity = typeof GRADIENT_VALIDATION_SEVERITIES[number];
 ```
 
-#### `GradientValidationWarning` [#core-gradient-validation-warning]
+#### `GradientValidationWarning` [#core-interface-gradient-validation-warning]
 
 ```ts
 interface GradientValidationWarning extends GradientValidationIssueBase {
@@ -1619,13 +1619,13 @@ interface GradientValidationWarning extends GradientValidationIssueBase {
 }
 ```
 
-#### `GradientValidationWarningCode` [#core-gradient-validation-warning-code]
+#### `GradientValidationWarningCode` [#core-type-gradient-validation-warning-code]
 
 ```ts
 type GradientValidationWarningCode = typeof GRADIENT_VALIDATION_WARNING_CODES[number];
 ```
 
-#### `isGradientValidationError` [#core-is-gradient-validation-error]
+#### `isGradientValidationError` [#core-fn-is-gradient-validation-error]
 
 ```ts
 function isGradientValidationError(issue: GradientValidationIssue): issue is GradientValidationError;
@@ -1635,7 +1635,7 @@ function isGradientValidationError(issue: GradientValidationIssue): issue is Gra
 | --- | --- | --- |
 | `issue` | `GradientValidationIssue` | No |
 
-#### `isGradientValidationWarning` [#core-is-gradient-validation-warning]
+#### `isGradientValidationWarning` [#core-fn-is-gradient-validation-warning]
 
 ```ts
 function isGradientValidationWarning(issue: GradientValidationIssue): issue is GradientValidationWarning;
@@ -1645,7 +1645,7 @@ function isGradientValidationWarning(issue: GradientValidationIssue): issue is G
 | --- | --- | --- |
 | `issue` | `GradientValidationIssue` | No |
 
-#### `isValidGradient` [#core-is-valid-gradient]
+#### `isValidGradient` [#core-fn-is-valid-gradient]
 
 ```ts
 function isValidGradient(gradient: unknown): boolean;
@@ -1655,7 +1655,7 @@ function isValidGradient(gradient: unknown): boolean;
 | --- | --- | --- |
 | `gradient` | `unknown` | No |
 
-#### `normalizeGradient` [#core-normalize-gradient]
+#### `normalizeGradient` [#core-fn-normalize-gradient]
 
 ```ts
 function normalizeGradient<TGradient extends Gradient>(gradient: TGradient, options?: NormalizeGradientOptions): GradientVariantOf<TGradient>;
@@ -1666,7 +1666,7 @@ function normalizeGradient<TGradient extends Gradient>(gradient: TGradient, opti
 | `gradient` | `TGradient` | No |
 | `options` | `NormalizeGradientOptions` | Yes |
 
-#### `NormalizeGradientOptions` [#core-normalize-gradient-options]
+#### `NormalizeGradientOptions` [#core-interface-normalize-gradient-options]
 
 ```ts
 interface NormalizeGradientOptions {
@@ -1676,7 +1676,7 @@ interface NormalizeGradientOptions {
 }
 ```
 
-#### `validateGradient` [#core-validate-gradient]
+#### `validateGradient` [#core-fn-validate-gradient]
 
 ```ts
 function validateGradient(gradient: unknown): GradientValidationResult;
@@ -1688,7 +1688,7 @@ function validateGradient(gradient: unknown): GradientValidationResult;
 
 ### Package Metadata [#core-package-metadata]
 
-#### `CorePackageInfo` [#core-core-package-info]
+#### `CorePackageInfo` [#core-interface-core-package-info]
 
 ```ts
 interface CorePackageInfo {
@@ -1698,13 +1698,13 @@ interface CorePackageInfo {
 }
 ```
 
-#### `getCorePackageInfo` [#core-get-core-package-info]
+#### `getCorePackageInfo` [#core-fn-get-core-package-info]
 
 ```ts
 function getCorePackageInfo(): CorePackageInfo;
 ```
 
-#### `GRADATOR_CORE_VERSION` [#core-gradator-core-version]
+#### `GRADATOR_CORE_VERSION` [#core-const-gradator-core-version]
 
 ```ts
 const GRADATOR_CORE_VERSION: "0.1.0";

@@ -216,14 +216,53 @@ function mapCoreWarning(warning: GradientValidationWarning): PlaygroundDiagnosti
   };
 }
 
-function looksLikeDeclaration(source: string): boolean {
-  const trimmed = source.trim();
-  const colonIdx = trimmed.indexOf(':');
-  const parenIdx = trimmed.indexOf('(');
-  if (colonIdx === -1) {
-    return false;
+export function looksLikeDeclaration(source: string): boolean {
+  let index = 0;
+  const length = source.length;
+
+  while (index < length) {
+    const ch = source[index];
+
+    // Skip CSS block comments `/* ... */` (including unterminated comments)
+    if (ch === '/' && source[index + 1] === '*') {
+      const closeIndex = source.indexOf('*/', index + 2);
+      if (closeIndex === -1) {
+        return false;
+      }
+      index = closeIndex + 2;
+      continue;
+    }
+
+    // Skip quoted string literals so `:` or `(` inside malformed strings do not misclassify input
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      index += 1;
+      while (index < length) {
+        const inner = source[index];
+        if (inner === '\\') {
+          index += 2;
+          continue;
+        }
+        if (inner === quote || inner === '\n') {
+          index += 1;
+          break;
+        }
+        index += 1;
+      }
+      continue;
+    }
+
+    if (ch === ':') {
+      return true;
+    }
+    if (ch === '(') {
+      return false;
+    }
+
+    index += 1;
   }
-  return parenIdx === -1 || colonIdx < parenIdx;
+
+  return false;
 }
 
 function serializeWithSettings(
@@ -234,7 +273,7 @@ function serializeWithSettings(
   readonly ok: boolean;
   readonly previewCss: string | null;
   readonly outputCss: string | null;
-  readonly finalGradient: Gradient;
+  readonly finalGradient: Gradient | null;
   readonly errors: readonly PlaygroundDiagnostic[];
   readonly warnings: readonly PlaygroundDiagnostic[];
 } {
@@ -257,23 +296,34 @@ function serializeWithSettings(
     : previewResult;
 
   const serializerErrors: PlaygroundDiagnostic[] = [];
-  if (!isGradientSerializeSuccess(outputResult)) {
-    for (const err of outputResult.errors) {
-      serializerErrors.push({
+  const seenErrorKeys = new Set<string>();
+  const collectSerializeErrors = (result: typeof previewResult): void => {
+    if (isGradientSerializeSuccess(result)) {
+      return;
+    }
+    for (const err of result.errors) {
+      const diag: PlaygroundDiagnostic = {
         severity: 'error',
         source: err.code === 'INVALID_SERIALIZE_OPTION' ? 'serializer' : 'core',
         code: err.code,
         message: err.message,
         path: 'path' in err ? err.path : undefined,
-      });
+      };
+      const key = `${diag.source}:${diag.code}:${diag.path ?? ''}:${diag.message}`;
+      if (!seenErrorKeys.has(key)) {
+        seenErrorKeys.add(key);
+        serializerErrors.push(diag);
+      }
     }
-  }
+  };
+  collectSerializeErrors(previewResult);
+  collectSerializeErrors(outputResult);
 
   const warningList: PlaygroundDiagnostic[] = [...extraWarnings];
   const seenWarningKeys = new Set(
     warningList.map((w) => `${w.source}:${w.code}:${w.path ?? ''}:${w.message}`),
   );
-  for (const w of outputResult.warnings) {
+  for (const w of [...previewResult.warnings, ...outputResult.warnings]) {
     const mapped = mapCoreWarning(w);
     const key = `${mapped.source}:${mapped.code}:${mapped.path ?? ''}:${mapped.message}`;
     if (!seenWarningKeys.has(key)) {
@@ -282,12 +332,24 @@ function serializeWithSettings(
     }
   }
 
+  const ok = isGradientSerializeSuccess(previewResult) && isGradientSerializeSuccess(outputResult);
+  if (!ok) {
+    return {
+      ok: false,
+      previewCss: null,
+      outputCss: null,
+      finalGradient: null,
+      errors: serializerErrors,
+      warnings: warningList,
+    };
+  }
+
   return {
-    ok: isGradientSerializeSuccess(previewResult) && isGradientSerializeSuccess(outputResult),
-    previewCss: isGradientSerializeSuccess(previewResult) ? previewResult.css : null,
-    outputCss: isGradientSerializeSuccess(outputResult) ? outputResult.css : null,
+    ok: true,
+    previewCss: previewResult.css,
+    outputCss: outputResult.css,
     finalGradient,
-    errors: serializerErrors,
+    errors: [],
     warnings: warningList,
   };
 }
@@ -318,8 +380,22 @@ export function evaluateCssInput(
 
     const parserWarnings = parsed.warnings.map(mapParseWarning);
     const serialized = serializeWithSettings(parsed.gradient, settings, parserWarnings);
+    if (!serialized.ok || !serialized.finalGradient) {
+      return {
+        ok: false,
+        modeUsed: 'declaration',
+        gradient: null,
+        gradientJson: '',
+        previewCss: null,
+        outputCss: null,
+        declarationMeta: null,
+        errors: serialized.errors,
+        warnings: serialized.warnings,
+      };
+    }
+
     return {
-      ok: serialized.ok,
+      ok: true,
       modeUsed: 'declaration',
       gradient: serialized.finalGradient,
       gradientJson: JSON.stringify(serialized.finalGradient, null, 2),
@@ -329,7 +405,7 @@ export function evaluateCssInput(
         property: parsed.property,
         important: parsed.important,
       },
-      errors: serialized.errors,
+      errors: [],
       warnings: serialized.warnings,
     };
   }
@@ -351,15 +427,29 @@ export function evaluateCssInput(
 
   const parserWarnings = parsed.warnings.map(mapParseWarning);
   const serialized = serializeWithSettings(parsed.gradient, settings, parserWarnings);
+  if (!serialized.ok || !serialized.finalGradient) {
+    return {
+      ok: false,
+      modeUsed: 'function',
+      gradient: null,
+      gradientJson: '',
+      previewCss: null,
+      outputCss: null,
+      declarationMeta: null,
+      errors: serialized.errors,
+      warnings: serialized.warnings,
+    };
+  }
+
   return {
-    ok: serialized.ok,
+    ok: true,
     modeUsed: 'function',
     gradient: serialized.finalGradient,
     gradientJson: JSON.stringify(serialized.finalGradient, null, 2),
     previewCss: serialized.previewCss,
     outputCss: serialized.outputCss,
     declarationMeta: null,
-    errors: serialized.errors,
+    errors: [],
     warnings: serialized.warnings,
   };
 }
@@ -414,15 +504,29 @@ export function evaluateJsonInput(
     settings,
     validation.warnings.map(mapCoreWarning),
   );
+  if (!serialized.ok || !serialized.finalGradient) {
+    return {
+      ok: false,
+      modeUsed: 'json',
+      gradient: null,
+      gradientJson: jsonText,
+      previewCss: null,
+      outputCss: null,
+      declarationMeta: null,
+      errors: serialized.errors,
+      warnings: serialized.warnings,
+    };
+  }
+
   return {
-    ok: serialized.ok,
+    ok: true,
     modeUsed: 'json',
     gradient: serialized.finalGradient,
     gradientJson: JSON.stringify(serialized.finalGradient, null, 2),
     previewCss: serialized.previewCss,
     outputCss: serialized.outputCss,
     declarationMeta: null,
-    errors: serialized.errors,
+    errors: [],
     warnings: serialized.warnings,
   };
 }

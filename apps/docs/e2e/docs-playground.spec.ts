@@ -96,6 +96,70 @@ test.describe('Gradator 2 Docs Playground E2E', () => {
     await expect(page.getByTestId('pg-copy-feedback')).toBeVisible();
   });
 
+  test('auto-detects commented functions/declarations and keeps preview/output/copy consistent on serializer errors', async ({
+    page,
+  }) => {
+    await page.goto(`${BASE}/playground`);
+    await page.getByTestId('pg-parse-mode').selectOption('auto');
+
+    // Gradient function preceded by CSS comment containing colon
+    await page
+      .getByTestId('pg-css-input')
+      .fill('/* note: brand */ linear-gradient(135deg, #38bdf8 0%, #ec4899 100%)');
+    await expect(page.getByTestId('pg-status-badge')).toContainText('有効');
+    await expect(page.getByTestId('pg-preview-box')).toBeVisible();
+
+    // CSS declaration preceded by CSS comment containing parentheses
+    await page
+      .getByTestId('pg-css-input')
+      .fill(
+        '/* (hero) */ --hero-bg /* (v2) */ : linear-gradient(90deg, #38bdf8 0%, #ec4899 100%);',
+      );
+    await expect(page.getByTestId('pg-status-badge')).toContainText('有効');
+    await expect(page.getByTestId('pg-decl-meta')).toContainText('--hero-bg');
+
+    // Invalid declaration property triggers serializer error and clears preview/output/copy consistently
+    await page.getByTestId('pg-as-declaration').check();
+    await page.getByTestId('pg-property-input').fill('bad property!');
+    await expect(page.getByTestId('pg-status-badge')).toContainText('エラー');
+    await expect(page.getByTestId('pg-preview-empty')).toBeVisible();
+    await expect(page.getByTestId('pg-css-output')).toHaveText('—');
+    await expect(page.getByTestId('pg-json-output')).toHaveText('—');
+    await expect(page.getByTestId('pg-copy-css')).toBeDisabled();
+    await expect(page.getByTestId('pg-copy-json')).toBeDisabled();
+    await expect(page.getByTestId('pg-diagnostics')).toContainText('INVALID_SERIALIZE_OPTION');
+  });
+
+  test('reports copy failure instead of false success when clipboard is unavailable', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: undefined,
+        configurable: true,
+      });
+      document.execCommand = () => false;
+    });
+
+    await page.goto(`${BASE}/playground`);
+    await expect(page.getByTestId('pg-status-badge')).toContainText('有効');
+    await page.getByTestId('pg-copy-css').click();
+    const feedback = page.getByTestId('pg-copy-feedback');
+    await expect(feedback).toBeVisible();
+    await expect(feedback).toHaveAttribute('data-copy-status', 'error');
+    await expect(feedback).toContainText('コピーに失敗しました');
+
+    // Also verify GradientParamDemo does not falsely report success when clipboard fails
+    await page.goto(`${BASE}/`);
+    const demo = page.getByTestId('param-demo-linear');
+    const copyBtn = demo.getByTestId('param-demo-copy-btn');
+    await expect(copyBtn).toBeVisible();
+    await copyBtn.click();
+    await expect(copyBtn).toHaveAttribute('data-copy-state', 'failed');
+    await expect(copyBtn).not.toContainText('コピー済み');
+    await expect(demo.getByTestId('param-demo-copy-error')).toBeVisible();
+  });
+
   test('renders Playground cleanly on Mobile (375px) without horizontal overflow', async ({
     page,
   }) => {

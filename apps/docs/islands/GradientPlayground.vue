@@ -5,6 +5,7 @@ export const client = 'only';
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { CssColorFormat } from '@gradator/css';
+import { copyTextToClipboard } from '../src/clipboard.ts';
 import {
   DEFAULT_PLAYGROUND_SETTINGS,
   PLAYGROUND_SAMPLES,
@@ -48,6 +49,7 @@ const initialResult = evaluateCssInput(
 const jsonInput = ref<string>(initialResult.gradientJson);
 
 const copyFeedback = ref<string>('');
+const copyFeedbackKind = ref<'success' | 'error'>('success');
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
 const labels = computed(() =>
@@ -218,8 +220,9 @@ function openCssParserFromCurrent(): void {
   activeDirection.value = 'css-to-json';
 }
 
-function setFeedback(message: string): void {
+function setFeedback(message: string, status: 'success' | 'error'): void {
   copyFeedback.value = message;
+  copyFeedbackKind.value = status;
   if (copyTimer) {
     clearTimeout(copyTimer);
   }
@@ -232,23 +235,11 @@ async function copyText(text: string | null, kind: 'css' | 'json'): Promise<void
   if (!text) {
     return;
   }
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-    } else if (typeof document !== 'undefined') {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.setAttribute('readonly', 'true');
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
-    setFeedback(kind === 'css' ? labels.value.copiedCss : labels.value.copiedJson);
-  } catch {
-    setFeedback(labels.value.copyFailed);
+  const copied = await copyTextToClipboard(text);
+  if (copied) {
+    setFeedback(kind === 'css' ? labels.value.copiedCss : labels.value.copiedJson, 'success');
+  } else {
+    setFeedback(labels.value.copyFailed, 'error');
   }
 }
 </script>
@@ -435,7 +426,7 @@ async function copyText(text: string | null, kind: 'css' | 'json'): Promise<void
           </div>
           <div class="g2-pg-preview-frame g2-checkerboard">
             <div
-              v-if="evaluation.previewCss"
+              v-if="evaluation.ok && evaluation.previewCss"
               class="g2-pg-preview-fill"
               data-testid="pg-preview-box"
               :style="{ backgroundImage: evaluation.previewCss }"
@@ -444,7 +435,11 @@ async function copyText(text: string | null, kind: 'css' | 'json'): Promise<void
               {{ labels.previewUnavailable }}
             </div>
           </div>
-          <p v-if="evaluation.declarationMeta" class="g2-pg-decl-meta" data-testid="pg-decl-meta">
+          <p
+            v-if="evaluation.ok && evaluation.declarationMeta"
+            class="g2-pg-decl-meta"
+            data-testid="pg-decl-meta"
+          >
             {{ labels.declMetaPrefix }}
             <code>{{ evaluation.declarationMeta.property }}</code>
             <code v-if="evaluation.declarationMeta.important"> !important</code>
@@ -458,7 +453,7 @@ async function copyText(text: string | null, kind: 'css' | 'json'): Promise<void
               type="button"
               class="g2-pg-btn g2-pg-btn--sm"
               data-testid="pg-copy-css"
-              :disabled="!evaluation.outputCss"
+              :disabled="!evaluation.ok || !evaluation.outputCss"
               @click="copyText(evaluation.outputCss, 'css')"
             >
               {{ labels.copyCss }}
@@ -467,7 +462,7 @@ async function copyText(text: string | null, kind: 'css' | 'json'): Promise<void
           <pre
             class="g2-pg-code"
             data-testid="pg-css-output"
-          ><code>{{ evaluation.outputCss ?? '—' }}</code></pre>
+          ><code>{{ evaluation.ok && evaluation.outputCss ? evaluation.outputCss : '—' }}</code></pre>
         </div>
 
         <div class="g2-pg-output-card">
@@ -492,6 +487,8 @@ async function copyText(text: string | null, kind: 'css' | 'json'): Promise<void
         <p
           v-if="copyFeedback"
           class="g2-pg-feedback"
+          :class="copyFeedbackKind === 'error' ? 'is-error' : 'is-success'"
+          :data-copy-status="copyFeedbackKind"
           role="status"
           aria-live="polite"
           data-testid="pg-copy-feedback"
@@ -844,6 +841,10 @@ async function copyText(text: string | null, kind: 'css' | 'json'): Promise<void
   margin: 0;
   font-size: 0.8125rem;
   color: var(--g2-success);
+}
+
+.g2-pg-feedback.is-error {
+  color: var(--g2-danger);
 }
 
 .g2-pg-diagnostics {

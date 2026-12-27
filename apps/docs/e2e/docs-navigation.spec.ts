@@ -159,6 +159,34 @@ test.describe('Gradator 2 Docs navigation, i18n, search, theme, and responsive l
     expect(codeAfter).toContain('repeating-linear-gradient(');
   });
 
+  test('renders unique heading IDs on API Reference pages with zero DOM duplicates', async ({
+    page,
+  }) => {
+    for (const url of [
+      `${BASE}/api-reference/core`,
+      `${BASE}/api-reference/css`,
+      `${BASE}/en/api-reference/core`,
+      `${BASE}/en/api-reference/css`,
+    ]) {
+      await page.goto(url);
+      const duplicates = await page.evaluate(() => {
+        const ids = [...document.querySelectorAll('article [id]')].map((el) => el.id);
+        const seen = new Set<string>();
+        const dups: string[] = [];
+        for (const id of ids) {
+          const lower = id.toLowerCase();
+          if (seen.has(lower)) {
+            dups.push(id);
+          } else {
+            seen.add(lower);
+          }
+        }
+        return dups;
+      });
+      expect(duplicates, `Duplicate DOM heading IDs on ${url}`).toEqual([]);
+    }
+  });
+
   test('has no horizontal overflow on Desktop (1280px) and Mobile (375px)', async ({ page }) => {
     const viewports = [
       { width: 1280, height: 800 },

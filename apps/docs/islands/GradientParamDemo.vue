@@ -22,6 +22,7 @@ import {
   type RadialShape,
 } from '@gradator/core';
 import { isGradientSerializeSuccess, serializeGradient, type CssColorFormat } from '@gradator/css';
+import { copyTextToClipboard } from '../src/clipboard.ts';
 
 const props = withDefaults(
   defineProps<{
@@ -41,7 +42,8 @@ const radialShape = ref<RadialShape>('ellipse');
 const radialExtent = ref<RadialExtent>('farthest-corner');
 const colorFormat = ref<CssColorFormat>('modern');
 const usePrecision = ref<boolean>(false);
-const copied = ref<boolean>(false);
+const copyState = ref<'idle' | 'copied' | 'failed'>('idle');
+let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
 const text = computed(() =>
   props.locale === 'en'
@@ -65,6 +67,7 @@ const text = computed(() =>
         roundPrecision: 'precision: 0 (round decimals)',
         copy: 'Copy CSS',
         copied: 'Copied',
+        copyFailed: 'Copy failed. Select the text manually.',
       }
     : {
         heading:
@@ -86,6 +89,7 @@ const text = computed(() =>
         roundPrecision: 'precision: 0（小数丸め）',
         copy: 'CSS をコピー',
         copied: 'コピー済み',
+        copyFailed: 'コピーに失敗しました。テキストを手動選択してください。',
       },
 );
 
@@ -187,15 +191,14 @@ async function copyCss(): Promise<void> {
   if (!serializedCss.value) {
     return;
   }
-  try {
-    await navigator.clipboard?.writeText(serializedCss.value);
-    copied.value = true;
-    setTimeout(() => {
-      copied.value = false;
-    }, 1800);
-  } catch {
-    copied.value = false;
+  const ok = await copyTextToClipboard(serializedCss.value);
+  copyState.value = ok ? 'copied' : 'failed';
+  if (copyTimer) {
+    clearTimeout(copyTimer);
   }
+  copyTimer = setTimeout(() => {
+    copyState.value = 'idle';
+  }, 2200);
 }
 </script>
 
@@ -203,10 +206,26 @@ async function copyCss(): Promise<void> {
   <div class="g2-demo" :data-testid="`param-demo-${props.mode}`">
     <div class="g2-demo-head">
       <strong class="g2-demo-title">{{ text.heading }}</strong>
-      <button type="button" class="g2-demo-copy" @click="copyCss">
-        {{ copied ? text.copied : text.copy }}
+      <button
+        type="button"
+        class="g2-demo-copy"
+        data-testid="param-demo-copy-btn"
+        :data-copy-state="copyState"
+        @click="copyCss"
+      >
+        {{ copyState === 'copied' ? text.copied : text.copy }}
       </button>
     </div>
+
+    <p
+      v-if="copyState === 'failed'"
+      class="g2-demo-copy-error"
+      role="status"
+      aria-live="polite"
+      data-testid="param-demo-copy-error"
+    >
+      {{ text.copyFailed }}
+    </p>
 
     <div class="g2-demo-preview g2-checkerboard">
       <div class="g2-demo-fill" :style="{ backgroundImage: serializedCss }" />
@@ -303,6 +322,12 @@ async function copyCss(): Promise<void> {
   color: var(--g2-text);
   font-size: 0.8125rem;
   cursor: pointer;
+}
+
+.g2-demo-copy-error {
+  margin: 0 0 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--g2-danger);
 }
 
 .g2-demo-preview {
