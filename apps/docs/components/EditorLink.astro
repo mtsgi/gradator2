@@ -1,0 +1,18 @@
+---
+import { resolveSiteConfig } from '../../../scripts/lib/site-config.ts';
+
+interface Props {
+  label: string;
+  description?: string;
+}
+
+const { label, description } = Astro.props;
+const site = resolveSiteConfig({ mode: 'docs', env: process.env });
+---
+
+<p class="g2-editor-link-line">
+  <a href={site.editorUrl} target="_blank" rel="noopener noreferrer" data-testid="docs-editor-link">
+    {label}
+  </a>
+  {description ? ` — ${description}` : ''}
+</p>

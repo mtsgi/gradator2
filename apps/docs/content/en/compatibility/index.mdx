@@ -70,13 +70,10 @@ When only warnings are present, parsing, validation, and serialization still suc
 
 ## Static AI Delivery & Hosting Boundaries [#ai-static-delivery]
 
-This documentation site builds as static files (Blume `output: static`) and emits:
+This documentation site builds as static files (Blume `output: static`). All authoritative AI artifacts stay under the Docs path, while the project root provides only a lightweight guide `llms.txt` linking to them:
 
-- `/gradator2/docs/llms.txt` and `/gradator2/docs/llms-full.txt`
-- Per-page raw Markdown mirrors (`/<route>.md`, `/<route>.mdx`)
-- Static JSON API (`/api/docs/pages.json`, `/api/docs/pages/{route}.json`, `/api/docs/navigation.json`) and `/openapi.json`
-- Discovery manifests (`/agent-readability.json`, `/skill.md`, `/.well-known/agent-skills/index.json`, `/.well-known/api-catalog`, `/.well-known/ai-catalog.json`, `/.well-known/ard.json`)
+<DocsAiPaths locale="en" />
 
 :::note
-**Server-required features are out of scope**: hosted MCP server, Ask AI chat assistant, and live search endpoints (`/api/docs/search`) are not enabled. On static hosts that ignore `_headers` (such as GitHub Pages), HTTP content negotiation (`Accept: text/markdown`) is unavailable; agents should fetch `.md` URLs, `llms.txt`, or the static JSON API directly.
+**Server-required features are out of scope**: hosted MCP server, Ask AI chat assistant, and live search endpoints (`/api/docs/search`) are not enabled. On static hosts that ignore `_headers` (such as GitHub Pages), HTTP content negotiation (`Accept: text/markdown`) is unavailable; agents should fetch `.md` URLs, `llms.txt`, or the static JSON API directly. Under a GitHub Pages project site path, `.well-known/*` files are served under the Docs subpath rather than at the root domain `/.well-known/`.
 :::

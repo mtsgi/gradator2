@@ -2,11 +2,11 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveSiteConfig } from '../../../scripts/lib/site-config.ts';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DOCS_DIR = path.resolve(SCRIPT_DIR, '..');
 const DEFAULT_DIST_DIR = path.join(DOCS_DIR, 'dist');
-const DEFAULT_DOCS_BASE = '/gradator2/docs/';
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -29,15 +29,6 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.map': 'application/json; charset=utf-8',
 };
 
-function normalizeBase(raw: string | undefined, fallback: string): string {
-  const value = (raw ?? fallback).trim();
-  if (!value || value === '/') {
-    return '/';
-  }
-  const withLeading = value.startsWith('/') ? value : `/${value}`;
-  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
-}
-
 interface CliOptions {
   readonly host: string;
   readonly port: number;
@@ -48,7 +39,7 @@ interface CliOptions {
 function parseCliArgs(argv: readonly string[]): CliOptions {
   let host = process.env.HOST ?? '127.0.0.1';
   let port = Number(process.env.PORT ?? '4175');
-  let baseRaw = process.env.GRADATOR_DOCS_BASE;
+  let baseRaw: string | undefined;
   let rootDir = DEFAULT_DIST_DIR;
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -73,10 +64,18 @@ function parseCliArgs(argv: readonly string[]): CliOptions {
     throw new Error(`Invalid port: ${String(port)}`);
   }
 
+  const site = resolveSiteConfig({
+    mode: 'docs',
+    env: {
+      ...process.env,
+      ...(baseRaw !== undefined ? { GRADATOR_DOCS_BASE: baseRaw } : {}),
+    },
+  });
+
   return {
     host,
     port,
-    basePath: normalizeBase(baseRaw, DEFAULT_DOCS_BASE),
+    basePath: site.docsBasePath,
     rootDir,
   };
 }

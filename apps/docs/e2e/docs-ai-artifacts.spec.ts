@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { resolveSiteConfig } from '../../../scripts/lib/site-config.ts';
 
-const BASE = '/gradator2/docs';
-const SITE_BASE = 'https://mtsgi.github.io/gradator2/docs';
+const SITE = resolveSiteConfig({ mode: 'docs', env: process.env });
+const BASE = SITE.docsBaseNoTrailing;
+const SITE_BASE = SITE.docsUrlNoTrailing;
 
 test.describe('Gradator 2 Docs static AI artifacts', () => {
   test('serves llms.txt, llms-full.txt, and per-page Markdown mirrors under subpath', async ({

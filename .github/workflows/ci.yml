@@ -7,17 +7,88 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+    inputs:
+      target_ref:
+        description: 'Optional commit SHA or tag on trusted master history (empty = use master policy: HEAD in auto mode, or pinnedSha in pinned mode)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
-  ci:
-    name: Validate & Build
+  plan:
+    name: Resolve Target & Policy
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      target_sha: ${{ steps.resolve.outputs.target_sha }}
+      should_publish: ${{ steps.resolve.outputs.should_publish }}
+      publish_mode: ${{ steps.resolve.outputs.publish_mode }}
+      target_ref: ${{ steps.resolve.outputs.target_ref }}
+      require_clean_worktree: ${{ steps.resolve.outputs.require_clean_worktree }}
+      site_origin: ${{ steps.resolve.outputs.site_origin }}
+      base_path: ${{ steps.resolve.outputs.base_path }}
+      editor_url: ${{ steps.resolve.outputs.editor_url }}
+      docs_url: ${{ steps.resolve.outputs.docs_url }}
+      master_sha: ${{ steps.resolve.outputs.master_sha }}
     steps:
-      - name: Checkout repository
+      - name: Checkout trusted workflow ref (full history for ancestry & tag verification)
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 26 LTS
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.node-version'
+
+      - name: Setup Pages metadata (master only)
+        id: pages
+        if: >-
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+          && github.ref == 'refs/heads/master'
+        uses: actions/configure-pages@v6
+
+      - name: Resolve publish target, history ancestry, and #20 compatibility
+        id: resolve
+        run: node scripts/ci/resolve-deploy-plan.ts
+        env:
+          INPUT_TARGET_REF: ${{ inputs.target_ref }}
+          PAGES_HAS_CONFIGURE: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master' }}
+          PAGES_ORIGIN: ${{ steps.pages.outputs.origin }}
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+
+  ci:
+    name: Validate, Build & Stage Pages Artifact
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      verified_sha: ${{ steps.artifact_meta.outputs.verified_sha }}
+      verified_dirty: ${{ steps.artifact_meta.outputs.verified_dirty }}
+      build_info_sha256: ${{ steps.artifact_meta.outputs.build_info_sha256 }}
+      artifact_id: ${{ steps.upload_pages.outputs.artifact_id }}
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.target_sha }}
+          fetch-depth: 1
+
+      - name: Verify checked-out commit matches resolved target SHA
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::Checked-out HEAD ($ACTUAL_SHA) does not match resolved target ($EXPECTED_SHA)."
+            exit 1
+          fi
+        env:
+          EXPECTED_SHA: ${{ needs.plan.outputs.target_sha }}
 
       - name: Setup Node.js 26 LTS
         uses: actions/setup-node@v7
@@ -28,99 +99,134 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Check formatting
-        run: npm run fmt:check
-
-      - name: Lint and type-check
-        run: npm run lint
+      - name: Run formatting, lint, and type-check
+        run: npm run check
 
       - name: Run unit tests
         run: npm test
 
-      - name: Build packages, web app, and docs
+      - name: Build workspace packages, web app, and standalone docs
         run: npm run build
 
-      - name: Verify API docs, links, audit, and static AI artifacts
+      - name: Verify API docs, links, audit, and standalone docs AI artifacts
         run: npm run verify:docs
 
       - name: Install Playwright browser
         run: npx vp exec playwright install --with-deps chromium
 
-      - name: Run E2E tests
+      - name: Run Web dev E2E tests
         run: npm run test:e2e
 
-      - name: Run Docs subpath E2E tests
+      - name: Run standalone Docs subpath E2E tests
         run: npx vp exec playwright test --config playwright.docs.config.ts
 
-      - name: Build Pages subpath artifact for verification
+      - name: Verify root ("/") custom-domain compatibility build and representative E2E
+        run: |
+          npm run build:pages
+          npm run verify:pages
+          npx vp exec playwright test --config playwright.pages.config.ts --grep "@root-compat"
+        env:
+          GRADATOR_SITE_ORIGIN: https://gradator.example.com
+          GRADATOR_BASE_PATH: ''
+          GRADATOR_COMMIT_SHA: ${{ needs.plan.outputs.target_sha }}
+          GRADATOR_PUBLISH_MODE: ${{ needs.plan.outputs.publish_mode }}
+          GRADATOR_TARGET_REF: ${{ needs.plan.outputs.target_ref }}
+          GRADATOR_REQUIRE_CLEAN_WORKTREE: ${{ needs.plan.outputs.require_clean_worktree }}
+
+      - name: Build final integrated Pages artifact (single Core/CSS build shared by Editor & Docs)
         run: npm run build:pages
         env:
-          GRADATOR_BASE_PATH: /gradator2/
+          GRADATOR_SITE_ORIGIN: ${{ needs.plan.outputs.site_origin }}
+          GRADATOR_BASE_PATH: ${{ needs.plan.outputs.base_path }}
+          GRADATOR_COMMIT_SHA: ${{ needs.plan.outputs.target_sha }}
+          GRADATOR_PUBLISH_MODE: ${{ needs.plan.outputs.publish_mode }}
+          GRADATOR_TARGET_REF: ${{ needs.plan.outputs.target_ref }}
+          GRADATOR_REQUIRE_CLEAN_WORKTREE: ${{ needs.plan.outputs.require_clean_worktree }}
 
-      - name: Verify Pages subpath artifact and E2E
+      - name: Verify final integrated Pages artifact and run full integrated E2E
         run: npm run test:pages
         env:
-          GRADATOR_BASE_PATH: /gradator2/
+          GRADATOR_SITE_ORIGIN: ${{ needs.plan.outputs.site_origin }}
+          GRADATOR_BASE_PATH: ${{ needs.plan.outputs.base_path }}
+          GRADATOR_COMMIT_SHA: ${{ needs.plan.outputs.target_sha }}
+          GRADATOR_PUBLISH_MODE: ${{ needs.plan.outputs.publish_mode }}
+          GRADATOR_TARGET_REF: ${{ needs.plan.outputs.target_ref }}
+          GRADATOR_REQUIRE_CLEAN_WORKTREE: ${{ needs.plan.outputs.require_clean_worktree }}
 
-  build-pages:
-    name: Build Pages Artifact
-    needs: ci
-    if: >-
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js 26 LTS
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: '.node-version'
-          cache: 'npm'
-
-      - name: Setup Pages
-        id: pages
-        uses: actions/configure-pages@v6
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build and stage Pages artifact
-        run: npm run build:pages
+      - name: Record verified artifact provenance metadata
+        id: artifact_meta
+        run: node scripts/ci/record-artifact-meta.ts
         env:
-          GRADATOR_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          EXPECTED_COMMIT_SHA: ${{ needs.plan.outputs.target_sha }}
+          GRADATOR_REQUIRE_CLEAN_WORKTREE: ${{ needs.plan.outputs.require_clean_worktree }}
 
-      - name: Verify staged Pages artifact
-        run: npm run verify:pages
-        env:
-          GRADATOR_BASE_PATH: ${{ steps.pages.outputs.base_path }}
-
-      - name: Upload Pages artifact
+      - name: Upload verified integrated Pages artifact (no rebuild in deploy job)
+        id: upload_pages
+        if: >-
+          needs.plan.outputs.should_publish == 'true'
+          && github.ref == 'refs/heads/master'
+          && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist-pages
+          include-hidden-files: true
 
   deploy-pages:
-    name: Deploy to GitHub Pages
-    needs: build-pages
+    name: Deploy Verified Artifact to GitHub Pages
+    needs:
+      - plan
+      - ci
     if: >-
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      needs.plan.outputs.should_publish == 'true'
       && github.ref == 'refs/heads/master'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     concurrency:
-      group: pages
+      group: pages-deploy
       cancel-in-progress: false
+      queue: max
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy to GitHub Pages
+      - name: Checkout latest origin/master for pre-deploy freshness gate
+        uses: actions/checkout@v7
+        with:
+          ref: master
+          fetch-depth: 1
+          path: live-master
+
+      - name: Setup Node.js 26 LTS
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: 'live-master/.node-version'
+
+      - name: Run pre-deploy freshness, policy, and provenance gate
+        id: pre_deploy_gate
+        run: node live-master/scripts/ci/check-pre-deploy-gate.ts
+        env:
+          LIVE_MASTER_DIR: live-master
+          PLANNED_PUBLISH_MODE: ${{ needs.plan.outputs.publish_mode }}
+          PLANNED_TARGET_SHA: ${{ needs.plan.outputs.target_sha }}
+          VERIFIED_SHA: ${{ needs.ci.outputs.verified_sha }}
+          VERIFIED_DIRTY: ${{ needs.ci.outputs.verified_dirty }}
+          ARTIFACT_ID: ${{ needs.ci.outputs.artifact_id }}
+          BUILD_INFO_SHA256: ${{ needs.ci.outputs.build_info_sha256 }}
+
+      - name: Deploy verified Pages artifact
         id: deployment
+        if: steps.pre_deploy_gate.outputs.allow_deploy == 'true'
         uses: actions/deploy-pages@v5
+
+      - name: Run post-deploy live HTTP smoke test
+        if: steps.pre_deploy_gate.outputs.allow_deploy == 'true'
+        run: node live-master/scripts/smoke-test-live-pages.ts
+        env:
+          DEPLOYED_PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED_COMMIT_SHA: ${{ needs.plan.outputs.target_sha }}
+          SMOKE_MAX_ATTEMPTS: '12'
+          SMOKE_RETRY_DELAY_MS: '10000'

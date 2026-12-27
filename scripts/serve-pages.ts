@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_PAGES_BASE_PATH, resolveBasePath } from '../apps/web/src/lib/base-path.ts';
+import { resolveSiteConfig } from './lib/site-config.ts';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
@@ -21,6 +21,8 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.ico': 'image/x-icon',
   '.json': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.mdx': 'text/markdown; charset=utf-8',
   '.xml': 'application/xml; charset=utf-8',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
@@ -63,20 +65,101 @@ function parseCliArgs(argv: readonly string[]): CliOptions {
     throw new Error(`Invalid port: ${String(port)}`);
   }
 
+  const site = resolveSiteConfig({
+    mode: 'pages',
+    env: {
+      ...process.env,
+      ...(baseRaw !== undefined ? { GRADATOR_BASE_PATH: baseRaw } : {}),
+    },
+  });
+
   return {
     host,
     port,
-    basePath: resolveBasePath(baseRaw, DEFAULT_PAGES_BASE_PATH),
+    basePath: site.basePath,
     rootDir,
   };
 }
 
-function sendText(res: ServerResponse, statusCode: number, body: string): void {
+function sendText(res: ServerResponse, statusCode: number, body: string, method: string): void {
+  const payload = Buffer.from(body, 'utf8');
   res.writeHead(statusCode, {
     'Content-Type': 'text/plain; charset=utf-8',
+    'Content-Length': String(payload.byteLength),
     'Cache-Control': 'no-cache',
   });
-  res.end(body);
+  if (method === 'HEAD') {
+    res.end();
+    return;
+  }
+  res.end(payload);
+}
+
+/**
+ * GitHub Pages と同様に、ベースパス配下の存在しないパスではルート `404.html` を
+ * 厳密に HTTP 404 ステータスで返却します（200 フォールバックや無条件リダイレクトは行いません）。
+ */
+function sendNotFound(res: ServerResponse, rootDir: string, method: string): void {
+  const custom404Path = path.join(rootDir, '404.html');
+  if (existsSync(custom404Path) && statSync(custom404Path).isFile()) {
+    const payload = readFileSync(custom404Path);
+    res.writeHead(404, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': String(payload.byteLength),
+      'Cache-Control': 'no-cache',
+    });
+    if (method === 'HEAD') {
+      res.end();
+      return;
+    }
+    res.end(payload);
+    return;
+  }
+
+  sendText(res, 404, 'Not Found\n', method);
+}
+
+function resolveTarget(
+  rootDir: string,
+  pathname: string,
+  relativePath: string,
+):
+  | { readonly kind: 'file'; readonly filePath: string }
+  | { readonly kind: 'redirect'; readonly location: string }
+  | { readonly kind: 'forbidden' }
+  | { readonly kind: 'not-found' } {
+  const resolvedPath = path.resolve(rootDir, relativePath);
+  if (resolvedPath !== rootDir && !resolvedPath.startsWith(`${rootDir}${path.sep}`)) {
+    return { kind: 'forbidden' };
+  }
+
+  if (existsSync(resolvedPath)) {
+    const stats = statSync(resolvedPath);
+    if (stats.isFile()) {
+      return { kind: 'file', filePath: resolvedPath };
+    }
+    if (stats.isDirectory()) {
+      if (!pathname.endsWith('/')) {
+        return { kind: 'redirect', location: `${pathname}/` };
+      }
+      const indexHtml = path.join(resolvedPath, 'index.html');
+      if (existsSync(indexHtml) && statSync(indexHtml).isFile()) {
+        return { kind: 'file', filePath: indexHtml };
+      }
+      return { kind: 'not-found' };
+    }
+    return { kind: 'not-found' };
+  }
+
+  // GitHub Pages clean-URL fallback: `/foo` -> `/foo.html` when no extension is present.
+  if (relativePath !== '' && !pathname.endsWith('/') && !path.extname(resolvedPath)) {
+    const htmlCandidate = `${resolvedPath}.html`;
+    if (existsSync(htmlCandidate) && statSync(htmlCandidate).isFile()) {
+      return { kind: 'file', filePath: htmlCandidate };
+    }
+  }
+
+  return { kind: 'not-found' };
 }
 
 function handleRequest(
@@ -87,7 +170,7 @@ function handleRequest(
 ): void {
   const method = req.method ?? 'GET';
   if (method !== 'GET' && method !== 'HEAD') {
-    sendText(res, 405, 'Method Not Allowed\n');
+    sendText(res, 405, 'Method Not Allowed\n', method);
     return;
   }
 
@@ -96,7 +179,7 @@ function handleRequest(
   try {
     pathname = decodeURIComponent(parsedUrl.pathname);
   } catch {
-    sendText(res, 400, 'Bad Request\n');
+    sendText(res, 400, 'Bad Request\n', method);
     return;
   }
 
@@ -115,49 +198,36 @@ function handleRequest(
     }
 
     if (!pathname.startsWith(basePath)) {
-      sendText(res, 404, `Not Found (expected subpath "${basePath}")\n`);
+      sendText(res, 404, `Not Found (expected subpath "${basePath}")\n`, method);
       return;
     }
   }
 
   const relativePath = pathname.slice(basePath.length);
-  const resolvedPath = path.resolve(rootDir, relativePath);
+  const resolved = resolveTarget(rootDir, pathname, relativePath);
 
-  if (resolvedPath !== rootDir && !resolvedPath.startsWith(`${rootDir}${path.sep}`)) {
-    sendText(res, 403, 'Forbidden\n');
+  if (resolved.kind === 'forbidden') {
+    sendText(res, 403, 'Forbidden\n', method);
+    return;
+  }
+  if (resolved.kind === 'redirect') {
+    res.writeHead(301, {
+      Location: `${resolved.location}${parsedUrl.search}`,
+      'Cache-Control': 'no-cache',
+    });
+    res.end();
+    return;
+  }
+  if (resolved.kind === 'not-found') {
+    sendNotFound(res, rootDir, method);
     return;
   }
 
-  if (!existsSync(resolvedPath)) {
-    sendText(res, 404, 'Not Found\n');
-    return;
-  }
-
-  const stats = statSync(resolvedPath);
-  let targetFile = resolvedPath;
-
-  if (stats.isDirectory()) {
-    if (!pathname.endsWith('/')) {
-      res.writeHead(301, {
-        Location: `${pathname}/${parsedUrl.search}`,
-        'Cache-Control': 'no-cache',
-      });
-      res.end();
-      return;
-    }
-
-    targetFile = path.join(resolvedPath, 'index.html');
-    if (!existsSync(targetFile) || !statSync(targetFile).isFile()) {
-      sendText(res, 404, 'Not Found\n');
-      return;
-    }
-  } else if (!stats.isFile()) {
-    sendText(res, 404, 'Not Found\n');
-    return;
-  }
-
+  const targetFile = resolved.filePath;
   const ext = path.extname(targetFile).toLowerCase();
-  const contentType = CONTENT_TYPES[ext] ?? 'application/octet-stream';
+  const contentType = targetFile.endsWith('api-catalog')
+    ? 'application/linkset+json; charset=utf-8'
+    : (CONTENT_TYPES[ext] ?? 'application/octet-stream');
   const payload = readFileSync(targetFile);
 
   res.writeHead(200, {
@@ -198,7 +268,7 @@ function main(): void {
 
   server.listen(port, host, () => {
     console.log(
-      `[serve:pages] Serving ${rootDir} at http://${host}:${String(port)}${basePath} (strict subpath mode)`,
+      `[serve:pages] Serving ${rootDir} at http://${host}:${String(port)}${basePath} (strict subpath + custom 404 mode)`,
     );
   });
 }

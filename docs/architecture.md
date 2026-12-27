@@ -242,13 +242,17 @@ interface ConicGradient extends GradientBase<ConicGradientStop> {
   - **API Reference 自動生成と整合性検証**: TypeDoc 0.28.x が JS Compiler API（TypeScript 6.0.x 以下）を要求するため、ルートの `typescript@~7.0.2` に影響を与えないよう `apps/docs` の `devDependencies` にのみ `typedoc` と `typescript@^6.0.3` を隔離配置しています。`npm run docs:api:generate` で `packages/core/src/index.ts` と `packages/css/src/index.ts` から `apps/docs/content/_generated/api-*.md` と `apps/docs/src/generated/api-manifest.json` を決定論的に生成し、`npm run docs:api:verify` でビルド済み `.d.mts` との完全一致（漏れ 0・内部 API 混入 0・再生成差分 0）を CI 検証します。
   - **共有 TypeScript サンプル検証**: 全コードサンプルを `apps/docs/content/_examples/*.ts` に集約し、日英 MDX から Blume の `<include>` で直接参照します。`apps/docs/src/examples.test.ts`（Vitest）とルート `vp lint` により型・実行結果を継続検証します。
   - **インタラクティブデモ & Playground（Vue Islands）**: `@astrojs/vue` + `vue` による `islands/GradientPlayground.vue` / `islands/GradientParamDemo.vue` が実 `@gradator/core`・`@gradator/css` を直接呼び出します（ロジック複製・任意 JS/TS コード実行は行いません）。
-  - **AI 向け静的出力とデプロイ境界**: 静的出力（`output: static`、既定 `base: /gradator2/docs`）により `llms.txt`・`llms-full.txt`・ページ別 `.md`/`.mdx`・静的 JSON API（`/api/docs/pages.json` 等）・`/openapi.json`・`agent-readability.json`・`skill.md`・`.well-known/*` を生成し、`apps/docs/scripts/verify-docs-artifact.ts` および `playwright.docs.config.ts` で検証します。MCP サーバー・Ask AI・動的検索エンドポイント等のサーバー必須機能は対象外です。Pages への統合デプロイは Issue #20、npm 公開準備は Issue #21 の責務とします。
+  - **AI 向け静的出力と統合デプロイ境界**: 静的出力（`output: static`、既定 `base: /gradator2/docs`）により `llms.txt`・`llms-full.txt`・ページ別 `.md`/`.mdx`・静的 JSON API（`/api/docs/pages.json` 等）・`/openapi.json`・`agent-readability.json`・`skill.md`・`.well-known/*` をすべて `docs/` 配下の正本として生成します。Editor との相互リンクおよびビルド情報は共通設定（`scripts/lib/site-config.ts` / `scripts/lib/build-info.ts`）と Blume カスタムコンポーネント（`apps/docs/components.ts`＋`agents.markdownComponents`）から導出し、HTML と Markdown ミラー双方で URL 整合を保ちます。MCP サーバー・Ask AI・動的検索エンドポイント等のサーバー必須機能は対象外です。
+- **GitHub Pages 統合デプロイ基盤（#20）**:
+  - **単一統合成果物とビルド共有**: `scripts/build-pages.ts` が `@gradator/core`・`@gradator/css` を 1 回のみビルドして共有し、`apps/web`（ルート）と `apps/docs`（`docs/`）に共通 `404.html`（日英併記・HTTP 404 維持）・`build-info.json`（完全 SHA・`dirty` フラグ・パッケージ版・公開モード）・プロジェクトルート案内用 `llms.txt` を加えて `dist-pages/` へアトミックにステージングします。
+  - **検証済み同一 artifact 再利用と Auto / Pinned 制御**: `.github/workflows/ci.yml` は `plan` → `ci` → `deploy-pages` の 3 ジョブ構成とし、`ci` で `npm run test:pages` まで検証した同一 `dist-pages/` を `actions/upload-pages-artifact@v5`（`include-hidden-files: true`）でそのまま渡して再ビルドを排除します。`master` 上の `.github/pages-publish.json` で `auto` / `pinned` を永続管理し、`scripts/lib/pages-contract.json` による #20 互換確認、`concurrency`（`group: pages-deploy`, `cancel-in-progress: false`, `queue: max`）＋公開直前ゲートによる競合防止、および `scripts/smoke-test-live-pages.ts` による公開後軽量 HTTP スモークテスト（上限付きリトライ・自動ロールバックなし）を備えます（詳細は [`docs/deployment.md`](./deployment.md) 参照）。
+  - **Editor 相互導線・ビルド情報 UI**: `apps/web` の `EditorHeader.vue` に Reka UI Stable `DropdownMenu`（`UiDropdownMenu.vue`）を用いた Docs ボタン＋ヘルプメニュー（Documentation / Editor Guide / API Reference / Playground / GitHub Repository・新規タブ開き・モバイル省スペース表示）および `EditorFooter.vue` を備え、`build-info.json` と同一のビルド情報を表示します。
 - **テスト / 品質管理**:
-  - Unit Test: Vitest 5.x
-  - E2E Test: Playwright（`apps/web`・Pages サブパス・`apps/docs` サブパス）
+  - Unit Test: Vitest 5.x（`packages/*` / `apps/*` / `scripts/*`）
+  - E2E Test: Playwright（`apps/web`・統合 Pages サブパス＆ルート `/` 互換・独立 `apps/docs` サブパス）
   - Lint / Type Check: Oxlint
   - Format: Oxfmt
-  - Docs Audit: `blume validate --strict`, `blume audit`, `docs:api:verify`, `verify-docs-artifact.ts`
+  - Docs Audit: `blume validate --strict`, `blume audit`, `docs:api:verify`, `verify-docs-artifact.ts`, `verify-pages-artifact.ts`
 
 ### パッケージ間の依存方向
 

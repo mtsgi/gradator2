@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { resolveSiteConfig } from '../../../scripts/lib/site-config.ts';
 
-const BASE = '/gradator2/docs';
+const SITE = resolveSiteConfig({ mode: 'docs', env: process.env });
+const BASE = SITE.docsBaseNoTrailing;
 
 test.describe('Gradator 2 Docs navigation, i18n, search, theme, and responsive layout', () => {
   test('serves under /gradator2/docs/ subpath, redirects bare base, and 404s outside subpath', async ({

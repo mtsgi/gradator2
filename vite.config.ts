@@ -23,6 +23,7 @@ export default defineConfig({
       '**/dist/**',
       '**/.blume/**',
       'dist-pages/**',
+      '.dist-pages-staging/**',
       'playwright-report/**',
       'test-results/**',
       'apps/docs/content/_generated/**',
@@ -50,11 +51,12 @@ export default defineConfig({
       '**/dist/**',
       '**/.blume/**',
       'dist-pages/**',
+      '.dist-pages-staging/**',
       'apps/docs/content/_generated/**',
       'apps/docs/src/generated/**',
     ],
   },
   test: {
-    include: ['packages/*/src/**/*.test.ts', 'apps/*/src/**/*.test.ts'],
+    include: ['packages/*/src/**/*.test.ts', 'apps/*/src/**/*.test.ts', 'scripts/**/*.test.ts'],
   },
 });

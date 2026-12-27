@@ -124,6 +124,17 @@
   color: var(--g2-warning);
 }
 
+.g2-pill--link {
+  border-color: var(--g2-accent);
+  color: var(--g2-accent);
+  text-decoration: none;
+}
+
+.g2-pill--link:hover {
+  background: var(--g2-accent-subtle);
+  text-decoration: underline;
+}
+
 /* Shared checkerboard background for alpha-transparent gradient previews */
 .g2-checkerboard {
   background-color: var(--g2-checker-dark);
