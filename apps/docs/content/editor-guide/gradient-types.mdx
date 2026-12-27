@@ -1,0 +1,37 @@
+---
+title: Linear / Radial / Conic・Repeating・色編集
+description: Gradator 2 エディタにおける Linear・Radial・Conic と Repeating の操作、水平 Stop トラック、種別切替時の単位確認、常設カラー編集パネルの詳細。
+---
+
+Gradator 2 エディタは 3 種別（`linear` / `radial` / `conic`）× `repeating` の全 6 種類の CSS グラデーションをシームレスに編集できます。
+
+## Linear Gradient [#linear-editor]
+
+- **Interactive Canvas**: CSS Images 仕様の方向線上に Stop ハンドル、終点外側オフセットに円形角度ハンドルを配置し、全 360°・全比率でハンドル同士の当たり判定重複を防いでいます。
+- **インスペクター**: 角度ダイヤル、45° 刻みの 8 方向ショートカット、任意小数の角度入力、`repeating-linear-gradient` 切替を備えます。
+
+## Radial Gradient [#radial-editor]
+
+![Radial エディタ（デスクトップ）](/images/radial-editor-desktop.png)
+
+- **形状とサイズ**: `circle` / `ellipse`、4 種の extent キーワード（`closest-side`, `farthest-side`, `closest-corner`, `farthest-corner`）、カスタム半径（Circle は `<length>`、Ellipse は 2 軸 `<length-percentage>`）を編集できます。
+- **Canvas ガイド**: 中心クロスヘア（`⊕`）、X/Y 半径ハンドル、右方向グラデーションレイ下のピン型 Stop ハンドルを独立配置し、ドラッグは開始時スナップショット基準の相対デルタで行います。
+- **単位の安全性**: 相対単位（`em`/`rem`/`vw` 等）や非 `%` Stop を推測値で暗黙変換せず、厳密換算可能な操作と明示的な置き換え・リセットを区別します。
+
+## Conic Gradient [#conic-editor]
+
+![Conic エディタ（デスクトップ）](/images/conic-editor-desktop.png)
+
+- **Canvas ガイド**: CSS Images 4 に従い `0deg` を上方向・時計回りとして、中心（`⊕`）・開始角度ポインタ（内側）・Stop ハンドル（外側リング）を分離配置します。
+- **継ぎ目クランプと単位保持**: Stop ドラッグは連続アンラップ差分で `[0%, 100%]` へクランプしつつ元の単位（`%`, `deg`, `rad`, `grad`, `turn`）を保持します。範囲外 Stop（`< 0%` や `> 100%` 相当）は Stop 一覧から精密編集できます。
+
+## Repeating・Stop トラック・種別切替 [#repeating-and-stops]
+
+- **Repeating 表示**: Repeating 有効時も Stop 位置を自動改変せず、基準周期区間をハイライト表示します。
+- **Stop 操作とハードストップ**: 空白クリック・`+ 追加` で選択/直前 Stop の色をコピーして追加。隣接 Stop を厳密に越えた場合のみ位置と配列順を 1 トランザクションで同時更新し、同一位置のハードストップは一覧の `↑` / `↓` で入替・複製できます（最低 2 色ガードあり）。
+- **種別切替と非互換単位確認**: 種別ごとの最終ジオメトリはセッション内で独立保持されます。非互換単位（`Length` ↔ `Angle`）を含む切替時は、影響する全 `ColorStop` / `ColorHint` の変更内容を確認ダイアログへ表示し、承認後にのみ `setGradientKind()` + `validateGradient()` でアトミック適用します。
+
+## 常設カラー編集パネルと CSS 出力 [#color-and-output]
+
+- **常設カラー編集（`UiColorEditorPanel`）**: 2D HSV エリア、Hue・Alpha スライダー、HEX 入力、および `srgb` / `hsl` 色空間の明示切替とチャンネル数値入力を提供します。未編集入力では元の色空間・精度を保ちます。
+- **リアルタイム CSS 出力**: `CSS宣言`（既定 `background-image: ...;`）と `関数のみ` を切替えてワンクリックコピーできます。エラー・警告がある場合は診断メッセージも併せて表示されます。

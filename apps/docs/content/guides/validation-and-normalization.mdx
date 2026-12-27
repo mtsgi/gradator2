@@ -1,0 +1,24 @@
+---
+title: バリデーションと正規化
+description: validateGradient(unknown) による事前診断・外部 JSON の安全な検証と、normalizeGradient() の既定動作・sortStops オプションの使い分けを解説します。
+---
+
+`validateGradient()` と `normalizeGradient()` を適切な順序で組み合わせることで、CSS 描画意味を壊さずに安全なデータパイプラインを構築できます。
+
+## 事前診断 → 正規化 → 再検証の順序 [#pipeline]
+
+1. まず `validateGradient(raw)` を呼び、正規化前の警告（`UNNORMALIZED_ANGLE`, `COLOR_CHANNEL_OUT_OF_RANGE`, `UNORDERED_STOPS` 等）や致命的エラーを確認します。
+2. 角度折り返し・色クランプを行いたい場合は `normalizeGradient(raw)` を呼びます（既定では `sortStops: false` のため Stop 順序は維持されます）。
+3. エディタ用途などで比較可能な Stop 区間を昇順ソートしたい場合のみ `normalizeGradient(raw, { sortStops: true })` を明示指定します。
+
+## 外部 JSON（`unknown`）の安全な検証 [#unknown-validation]
+
+`JSON.parse()` で得た未検証オブジェクトをそのまま `validateGradient(payload)` へ渡せます。`null`・プリミティブ・疎配列・不正なネスト構造に対しても例外を送出せず、すべてのエラーを `path` 付きで収集します。
+
+## 共有サンプル [#example]
+
+<include meta='title="validation-and-normalize.ts"'>
+  ../_examples/validation-and-normalize.ts
+</include>
+
+全エラー・警告コードの一覧は [Compatibility: 警告一覧](/compatibility#warnings) および [API Reference: `@gradator/core`](/api-reference/core) を参照してください。

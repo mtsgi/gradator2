@@ -21,24 +21,28 @@ Gradator 2は、初代 [Gradator](https://github.com/mtsgi/gradator) の後継�
 ```text
 gradator2/
 ├─ apps/
-│  └─ web/
+│  ├─ docs/   # 公開ドキュメントサイト（Blume 2.x・日英対応）
+│  └─ web/    # ビジュアルエディタ（Vue 3.5）
+├─ docs/      # 内部開発資料（アーキテクチャ・運用ガイド等）
 └─ packages/
    ├─ core/
    └─ css/
 ```
 
-- `@gradator/core`: Gradientのデータモデルと編集操作
-- `@gradator/css`: CSS Gradientのパーサー / シリアライザー
+- `@gradator/core`: Gradientのデータモデルと編集操作（現在 `0.1.0` 開発版・npm 未公開）
+- `@gradator/css`: CSS Gradientのパーサー / シリアライザー（現在 `0.1.0` 開発版・npm 未公開）
 - `apps/web`: Gradator 2のビジュアルエディタ
+- `apps/docs`: ライブラリ利用者・エディタ利用者向けの日英公開ドキュメントサイト（Blume + Vue Islands + TypeDoc 自動生成 API リファレンス + Playground）
 
 ## 技術スタック
 
 - **Runtime / Package Manager**: Node.js 26 LTS / npm 12（npm Workspaces）
 - **Toolchain**: Vite+ 1.x（Vite 8.x / Rolldown / tsdown / Vite Task）
-- **Language**: TypeScript 7.0.x
+- **Language**: TypeScript 7.0.x（`apps/docs` の TypeDoc 抽出用のみ `typescript@^6.0.3` をローカル隔離配置）
 - **Web (`apps/web`)**: Vue 3.5（Composition API / `<script setup>`）、通常 Virtual DOM、`@vitejs/plugin-vue`、Reka UI 2.12.x（Stable プリミティブ・通常エントリーポイント）、素のCSS + CSS Custom Properties、`shallowRef` / `computed` / composable による状態管理
+- **Docs (`apps/docs`)**: Blume 2.3.x（Astro 7 / Vite / Orama 日英検索 / AI 向け静的出力 `llms.txt`・`llms-full.txt`・ページ別 `.md`・静的 JSON API・OpenAPI 3.1）、`@astrojs/vue` による Vue Islands、TypeDoc 0.28.x による公開 API 自動生成
 - **Libraries (`@gradator/core`, `@gradator/css`)**: Pure TypeScript、ESM、`vp pack`（tsdown）によるバンドルと型定義（`.d.mts`）出力
-- **Test / Quality**: Vitest 5.x、Playwright、Oxlint、Oxfmt
+- **Test / Quality**: Vitest 5.x、Playwright、Oxlint、Oxfmt、`blume validate` / `blume audit`
 
 ## 開発コマンド
 
@@ -51,8 +55,27 @@ npm ci
 # Webアプリ開発サーバーの起動
 npm run dev
 
-# 全パッケージとWebアプリのビルド
+# 公開ドキュメント（apps/docs）開発サーバーの起動
+npm run dev:docs
+
+# 全パッケージ・Webアプリ・Docsのビルド
 npm run build
+
+# 公開ドキュメント（apps/docs）の独立ビルド（既定サブパス: /gradator2/docs）
+npm run build:docs
+
+# 公開 API リファレンスの再生成 / 整合性検証（TypeDoc ↔ .d.mts）
+npm run docs:api:generate
+npm run docs:api:verify
+
+# 公開ドキュメントの検証（API 整合・リンク検証・SEO/品質監査・AI 静的出力・サブパス検査）
+npm run verify:docs
+
+# 公開ドキュメントのサブパスローカルプレビュー（http://127.0.0.1:4175/gradator2/docs/）
+npm run preview:docs
+
+# 公開ドキュメントのビルド・静的検査・Playwright E2E の一括実行
+npm run test:docs
 
 # フォーマット・Lint・型チェックの一括実行
 npm run check
@@ -64,10 +87,10 @@ npm run lint
 npm run fmt:check
 npm run fmt
 
-# Unit Testの実行（Vitest）
+# Unit Testの実行（Vitest：core / css / web / docs 共有サンプル・Playground ロジック）
 npm test
 
-# E2E Testの実行（Playwright）
+# E2E Testの実行（Playwright：apps/web）
 npm run test:e2e
 
 # GitHub Pages 向けビルド（/gradator2/ 想定で dist-pages/ へステージング）
@@ -85,14 +108,14 @@ npm run preview:pages
 `apps/web`（Linear / Radial / Conic Interactive Editor）は GitHub Pages で公開する構成を備えています。
 
 - **公開先 URL**: https://mtsgi.github.io/gradator2/ （初回公開後に利用可能）
-- **デプロイ方式**: [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) 上で `master` ブランチの全 CI 検証（format / lint / type-check / unit test / build / Playwright E2E / `/gradator2/` 本番サブパス検証）が成功した場合のみ、同一コミットのビルド成果物（`dist-pages/`）を公式 GitHub Pages Actions（`configure-pages` / `upload-pages-artifact` / `deploy-pages`）で自動公開します。PR や CI 失敗時はデプロイされません。
-- **将来の拡張**: Issue #19 / #20 で導入予定のライブラリ利用者向けドキュメント（`apps/docs`）は、`dist-pages/docs/` へ配置して `/gradator2/docs/` として単一 artifact に統合できる構成になっています。
+- **デプロイ方式**: [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) 上で `master` ブランチの全 CI 検証（format / lint / type-check / unit test / build / Docs 検証 / Playwright E2E / `/gradator2/` 本番サブパス検証）が成功した場合のみ、同一コミットのビルド成果物（`dist-pages/`）を公式 GitHub Pages Actions（`configure-pages` / `upload-pages-artifact` / `deploy-pages`）で自動公開します。PR や CI 失敗時はデプロイされません。
+- **将来の拡張**: Issue #19 で独立構築した公開ドキュメント（`apps/docs`）は、Issue #20 で `dist-pages/docs/` へ統合し `/gradator2/docs/` として単一 artifact で公開する予定です（npm 公開準備は Issue #21）。
 
 GitHub Pages の初期設定（`Settings > Pages > Source: GitHub Actions`）、初回公開手順、公開後の確認チェックリスト、失敗時の再実行・復旧方法、および将来の独自ドメイン移行手順の詳細は [`docs/deployment.md`](./docs/deployment.md) を参照してください。
 
 ## 開発状況
 
-`@gradator/core`・`@gradator/css`（Serializer / Parser）および `apps/web` の `linear-gradient` / `radial-gradient` / `conic-gradient`（すべて `repeating-*` 対応）ビジュアルエディタ（Interactive Canvas・水平 Stop トラック・常設インスペクター・常設カラー編集パネル・リアルタイム CSS 出力・常設プリセットパネル / モバイル 5 タブ・JSON Import/Export・CSS インポート UI・レスポンシブ対応）と GitHub Pages 先行公開 CI/CD 基盤を実装済みです。公開ドキュメントサイト統合（`apps/docs`）は後続 Issue で対応予定です。
+`@gradator/core`・`@gradator/css`（Serializer / Parser）・`apps/web`（`linear-gradient` / `radial-gradient` / `conic-gradient` および `repeating-*` ビジュアルエディタ・プリセット管理・JSON Import/Export・CSS インポート UI）・`apps/docs`（Blume ベースの日英公開ドキュメント・TypeDoc API Reference・Playground・AI 向け静的出力）および GitHub Pages 先行公開 CI/CD 基盤を実装済みです。Pages 統合デプロイ（#20）および npm パッケージ公開準備（#21）は後続 Issue で対応予定です。
 
 ### プリセット管理・JSON Import/Export・CSS インポート
 

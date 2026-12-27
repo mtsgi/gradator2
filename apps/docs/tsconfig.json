@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": [
+    "blume.config.ts",
+    "vite.config.ts",
+    "content/**/*.ts",
+    "islands/**/*.vue",
+    "src/**/*.ts",
+    "scripts/**/*.ts",
+    "e2e/**/*.ts"
+  ],
+  "exclude": [".blume", "dist", "node_modules"]
+}

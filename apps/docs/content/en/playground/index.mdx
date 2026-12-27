@@ -1,0 +1,29 @@
+---
+title: Playground
+description: Interactive bidirectional CSS to Gradient JSON and JSON to CSS Playground powered directly by @gradator/core and @gradator/css with live preview and structured diagnostics.
+---
+
+This Playground executes the real `@gradator/core` and `@gradator/css` public APIs directly in your browser. It contains no duplicated gradient logic, no simulated outputs, and no arbitrary JavaScript/TypeScript code execution.
+
+<GradientPlayground locale="en" />
+
+## Playground Capabilities [#capabilities]
+
+For static readers and AI agents, here is the exact library workflow backed by this Playground:
+
+1. **CSS → Gradient JSON**:
+   - Supports `Auto`, `Function (parseGradient)`, and `Declaration (parseDeclaration)` modes for single CSS gradient functions or single CSS declarations.
+   - Displays the resulting semantic `Gradient` JSON, serialized CSS output, and a live CSS preview applied strictly from valid `serializeGradient()` output.
+   - Declaration metadata (`property` and `!important`) is displayed for inspection without being injected into the `Gradient` model.
+2. **Gradient JSON → CSS**:
+   - Safely parses raw JSON text and validates the `unknown` value with `@gradator/core`'s `validateGradient()`.
+   - Serializes valid models with configurable `colorFormat` (`modern` / `legacy`), `precision`, declaration options, and optional `normalizeGradient()` (with opt-in `sortStops`).
+3. **Diagnostics & Safety**:
+   - Every input edit immediately re-evaluates and invalidates stale results; previews are cleared whenever errors exist.
+   - Parser errors display source line/column locations and structured codes (`UNSUPPORTED_SYNTAX`, `SYNTAX_ERROR`, `INVALID_VALUE`), while Core errors report exact model `path` fields.
+   - Includes 9 presets covering all 6 gradient variants, declarations, warnings, and unsupported syntax, plus Reset and Copy CSS/JSON controls.
+
+## Related Documentation [#related]
+
+- For visual canvas editing and presets, open the [Gradator 2 Visual Editor](https://mtsgi.github.io/gradator2/) or read the [Editor Guide](/editor-guide).
+- See [Compatibility](/compatibility) for full supported and unsupported CSS syntax tables.

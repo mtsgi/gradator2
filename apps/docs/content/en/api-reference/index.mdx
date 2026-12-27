@@ -1,0 +1,41 @@
+---
+title: API Reference
+description: Complete public API reference for @gradator/core@0.1.0 and @gradator/css@0.1.0 combining TypeDoc-generated signatures with curated usage guidance.
+---
+
+The Gradator 2 API Reference combines deterministic TypeDoc-generated type signatures from each package's public entry point (`packages/core/src/index.ts` and `packages/css/src/index.ts`) with curated hand-written guidance and usage caveats.
+
+## Package References [#packages]
+
+<CardGroup cols={2}>
+  <Card title="@gradator/core (v0.1.0)" href="/api-reference/core">
+    Gradient models, constructors, type guards, 7 immutable editing operations, normalization, and
+    validation APIs (187 public exports).
+  </Card>
+  <Card title="@gradator/css (v0.1.0)" href="/api-reference/css">
+    CSS serializer, CSS parser, result unions, type guards, and function name helpers (50 public
+    exports).
+  </Card>
+</CardGroup>
+
+## Public Surface & Internal Modules [#public-boundary]
+
+- **Included**: Only symbols exported from `package.json`'s `exports["."]` (`dist/index.mjs` / `dist/index.d.mts`).
+- **Excluded**: Internal implementation modules such as `*-internal.ts`, `packages/css/src/parse-tokenizer.ts`, `parse-color.ts`, `parse-named-colors.ts`, `parse-position.ts`, `parse-stops.ts`, `property-name.ts`, and private test fixtures.
+
+## Shared API Conventions [#conventions]
+
+- **Exception-free Result unions**: Editing operations (`GradientOperationResult`), serialization (`GradientSerializeResult`), and parsing (`ParseGradientResult` / `ParseDeclarationResult`) return `{ ok: true, ... } | { ok: false, ... }` instead of throwing.
+- **Immutability**: All functions treat inputs as read-only and preserve reference equality on no-op (`normalizeGradient` and editing operations).
+
+## Regeneration & CI Consistency Verification [#regeneration]
+
+Maintainers can regenerate and verify exact parity against built `.d.mts` declarations using:
+
+```bash
+# Regenerate apps/docs/content/_generated/api-*.md and api-manifest.json via TypeDoc
+npm run docs:api:generate
+
+# Verify 0 missing exports, 0 internal leaks, and 0 drift against packed .d.mts
+npm run docs:api:verify
+```

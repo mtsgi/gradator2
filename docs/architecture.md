@@ -7,6 +7,7 @@ Gradator 2は、再利用可能かつフレームワーク非依存なTypeScript
 ```text
 gradator2/
 ├─ apps/
+│  ├─ docs/
 │  └─ web/
 ├─ packages/
 │  ├─ core/
@@ -234,11 +235,20 @@ interface ConicGradient extends GradientBase<ConicGradientStop> {
   - VueおよびブラウザDOM APIに依存しない
   - `@gradator/core` はruntime dependency 0を維持する
   - `@gradator/css` のruntime dependencyは `@gradator/core` のみとする
+- **Docs (`apps/docs` / `@gradator/docs`)**:
+  - **フレームワーク採用（Blume 2.3.x / MIT）**: Astro 7・Vite 8 ベースのため、ルートの Vite+ override（`@voidzero-dev/vite-plus-core@8.3.8001`）および npm Workspaces と非互換なく共存します。内部開発資料である `docs/` とは明確に分離し、公開ドキュメントサイト一式を `apps/docs/` に閉じ込めます。
+  - **ビルド順序制御と無視設定**: `apps/docs/vite.config.ts` の `run.tasks.build` に `dependsOn: ['@gradator/core#build', '@gradator/css#build']` と `cache: false` を定義し、`vp run -r build` のクリーン並列ビルド時のレースを防止します。Blume が生成する隠しランタイム `apps/docs/.blume/` は `.gitignore` およびルート `vite.config.ts` の `lint.ignorePatterns` / `fmt.ignorePatterns` で除外しています。
+  - **日英バイリンガル設計（`ja` 原本 / `en` 全ページ対応）**: `i18n.defaultLocale: 'ja'`・`fallbackLocale: null` により未翻訳フォールバックを禁止し、日英全 8 セクション（Getting Started / Editor Guide / Concepts / Guides / Examples / Playground / API Reference / Compatibility）を 1:1 のスラッグと見出しアンカー（`[#id]`）で管理します。検索には Blume 標準の Orama（日本語バイグラム対応・ロケールスコープ付き）を使用します。
+  - **API Reference 自動生成と整合性検証**: TypeDoc 0.28.x が JS Compiler API（TypeScript 6.0.x 以下）を要求するため、ルートの `typescript@~7.0.2` に影響を与えないよう `apps/docs` の `devDependencies` にのみ `typedoc` と `typescript@^6.0.3` を隔離配置しています。`npm run docs:api:generate` で `packages/core/src/index.ts` と `packages/css/src/index.ts` から `apps/docs/content/_generated/api-*.md` と `apps/docs/src/generated/api-manifest.json` を決定論的に生成し、`npm run docs:api:verify` でビルド済み `.d.mts` との完全一致（漏れ 0・内部 API 混入 0・再生成差分 0）を CI 検証します。
+  - **共有 TypeScript サンプル検証**: 全コードサンプルを `apps/docs/content/_examples/*.ts` に集約し、日英 MDX から Blume の `<include>` で直接参照します。`apps/docs/src/examples.test.ts`（Vitest）とルート `vp lint` により型・実行結果を継続検証します。
+  - **インタラクティブデモ & Playground（Vue Islands）**: `@astrojs/vue` + `vue` による `islands/GradientPlayground.vue` / `islands/GradientParamDemo.vue` が実 `@gradator/core`・`@gradator/css` を直接呼び出します（ロジック複製・任意 JS/TS コード実行は行いません）。
+  - **AI 向け静的出力とデプロイ境界**: 静的出力（`output: static`、既定 `base: /gradator2/docs`）により `llms.txt`・`llms-full.txt`・ページ別 `.md`/`.mdx`・静的 JSON API（`/api/docs/pages.json` 等）・`/openapi.json`・`agent-readability.json`・`skill.md`・`.well-known/*` を生成し、`apps/docs/scripts/verify-docs-artifact.ts` および `playwright.docs.config.ts` で検証します。MCP サーバー・Ask AI・動的検索エンドポイント等のサーバー必須機能は対象外です。Pages への統合デプロイは Issue #20、npm 公開準備は Issue #21 の責務とします。
 - **テスト / 品質管理**:
   - Unit Test: Vitest 5.x
-  - E2E Test: Playwright
+  - E2E Test: Playwright（`apps/web`・Pages サブパス・`apps/docs` サブパス）
   - Lint / Type Check: Oxlint
   - Format: Oxfmt
+  - Docs Audit: `blume validate --strict`, `blume audit`, `docs:api:verify`, `verify-docs-artifact.ts`
 
 ### パッケージ間の依存方向
 
@@ -247,9 +257,9 @@ interface ConicGradient extends GradientBase<ConicGradientStop> {
       ↑
 @gradator/css
 
-@gradator/core ─┐
-                ├─ apps/web
+@gradator/core ─┬─ apps/web
+                └─ apps/docs
 @gradator/css ──┘
 ```
 
-`@gradator/core` が `@gradator/css` や Vue に依存する逆方向の依存は作成しません。
+`@gradator/core` が `@gradator/css` や Vue / Blume に依存する逆方向の依存は作成しません。

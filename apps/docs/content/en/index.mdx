@@ -1,0 +1,75 @@
+---
+title: Gradator 2 Documentation
+description: Public documentation for Gradator 2 covering the framework-agnostic @gradator/core and @gradator/css TypeScript libraries and visual CSS gradient editor.
+---
+
+<div class="g2-hero-banner">
+  <strong>Gradator 2 — CSS Gradient Toolkit &amp; Visual Editor</strong>
+  <p>
+    Official documentation for the framework-agnostic TypeScript gradient data model, immutable
+    editing operations, validation, CSS parser/serializer, and interactive visual editor.
+  </p>
+  <div class="g2-hero-meta">
+    <span class="g2-pill">@gradator/core@0.1.0</span>
+    <span class="g2-pill">@gradator/css@0.1.0</span>
+    <span class="g2-pill g2-pill--dev">Development preview · Not published on npm</span>
+  </div>
+</div>
+
+## Overview & Current Status [#overview]
+
+Gradator 2 consists of three closely aligned parts:
+
+- **`@gradator/core` (v0.1.0)**: Pure TypeScript semantic gradient model, 7 immutable editing operations, and normalization/validation APIs with zero runtime dependencies.
+- **`@gradator/css` (v0.1.0)**: Self-contained CSS gradient tokenizer/parser and serializer converting between `@gradator/core` models and all 6 CSS gradient functions plus CSS declarations.
+- **Gradator 2 Visual Editor (`apps/web`)**: Interactive `linear`, `radial`, `conic`, and `repeating-*` canvas editor with preset management, JSON import/export, and CSS import UI ([Open Editor](https://mtsgi.github.io/gradator2/)).
+
+:::note
+`@gradator/core` and `@gradator/css` are currently **v0.1.0 development packages not yet published to the npm registry**. Until npm publishing is prepared in Issue #21, consume them from the repository workspace. See [Compatibility](/compatibility) for full status and constraints.
+:::
+
+## Quick Interactive Demo [#quick-demo]
+
+This demo invokes the real `@gradator/core` and `@gradator/css` packages directly in your browser.
+
+<GradientParamDemo mode="linear" locale="en" />
+
+## Documentation Sections [#sections]
+
+<CardGroup cols={2}>
+  <Card title="Getting Started" href="/getting-started">
+    Project overview, workspace setup while unpublished on npm, and minimal create/parse examples.
+  </Card>
+  <Card title="Editor Guide" href="/editor-guide">
+    Linear, Radial, Conic, and Repeating editing, mobile tabs, preset management, and JSON/CSS
+    import-export.
+  </Card>
+  <Card title="Concepts" href="/concepts">
+    Semantic gradient model, immutable editing and structural sharing, stops, hints, units, colors,
+    and validation.
+  </Card>
+  <Card title="Guides" href="/guides">
+    Step-by-step guides for creating, editing, validating, normalizing, serializing, parsing, and
+    handling diagnostics.
+  </Card>
+  <Card title="Examples" href="/examples">
+    CI-verified TypeScript examples covering all gradient kinds, repeating intervals, mixed units,
+    hints, and declarations.
+  </Card>
+  <Card title="Playground" href="/playground">
+    Bidirectional CSS ⇄ Gradient JSON converter powered by the real packages with live CSS preview
+    and diagnostics.
+  </Card>
+  <Card title="API Reference" href="/api-reference">
+    TypeDoc-generated signatures paired with curated guidance for every public export of
+    @gradator/core and @gradator/css.
+  </Card>
+  <Card title="Compatibility" href="/compatibility">
+    Supported and unsupported CSS syntax, warnings, color spaces, browser/storage limits, and npm
+    availability.
+  </Card>
+</CardGroup>
+
+## Static Resources for AI Agents [#ai-resources]
+
+This site publishes static, server-free AI artifacts including `llms.txt`, `llms-full.txt`, per-page `.md` mirrors, the static JSON API (`/api/docs/pages.json`), OpenAPI 3.1 (`/openapi.json`), and `agent-readability.json`. Server-only features such as a hosted MCP server or Ask AI assistant are intentionally excluded (see [Compatibility](/compatibility#ai-static-delivery)).

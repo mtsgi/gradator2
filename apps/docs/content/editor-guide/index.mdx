@@ -1,0 +1,36 @@
+---
+title: Editor Guide
+description: Gradator 2 ビジュアルエディタのワークスペース構成、レスポンシブ設計（Desktop 3 ペイン・Mobile 5 タブ）、キーボード操作とアクセシビリティを解説します。
+---
+
+Gradator 2 ビジュアルエディタ（[エディタを開く](https://mtsgi.github.io/gradator2/)）は、内部の Gradient ルールを UI 側へ重複実装せず、すべての状態操作・検証・CSS 出力・CSS 解析を `@gradator/core` と `@gradator/css` に委譲する静的 Web アプリケーションです。
+
+![Gradator 2 Linear エディタ（デスクトップ）](/images/linear-editor-desktop.png)
+
+## ワークスペース構成とレスポンシブ設計 [#workspace-layout]
+
+画面幅に応じて 3 段階のレイアウトへ適応し、横スクロールを発生させずにすべての編集操作へアクセスできます。
+
+| ブレークポイント                       | レイアウト構成                                                                                                                                                                                             |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Desktop（`1100px` 以上）**           | 3 ペイン構成：左に常設プリセットパネル（`268px`）、中央に Interactive Canvas・水平 Stop トラック・リアルタイム CSS 出力、右に常設インスペクター（`320px`、Gradient 設定・Stop 一覧・常設カラー編集パネル） |
+| **Tablet（`640px〜1099px`）**          | 縦積みレイアウト：上部 Canvas・Stop トラック、中央 2 列の設定＆カラーパネル、末尾にプリセットパネル                                                                                                        |
+| **Mobile（`640px` 未満・375px 対応）** | 上部に Canvas と水平 Stop トラックを固定表示しつつ、下部 5 タブ（`Gradient` / `Stops` / `色` / `CSS` / `Presets`）を切替。モーダルで Canvas を覆わずにライブプレビューを見ながら色・プリセットを編集可能   |
+
+![モバイル 5 タブ（Presets タブ）](/images/presets-mobile.png)
+
+## 実 CSS プレビューと SVG ガイドの分離 [#preview-and-guides]
+
+- プレビュー領域と水平 Stop トラックは、`@gradator/css` の `serializeGradient()` が生成した実際の CSS をそのまま適用します（独自のグラデーション描画エンジンは持ちません）。
+- SVG オーバーレイは編集ガイドとハンドル描画のみを担当します。プレビュー比率切替（既定 `1:1`、`4:3`、`16:9`、`9:16`）やガイド表示のオン/オフを行っても、モデルや出力 CSS 自体は変化しません。
+
+## 操作精度・キーボード・アクセシビリティ [#accessibility]
+
+- **ドラッグスナップと精密数値入力の両立**: ポインタードラッグは `1°`（`Shift` で `15°`）や `1%`（`Shift` で `5%`）・`1px`（`Shift` で `10px`）の扱いやすい刻みで動作する一方、数値フィールド（`UiNumberField`）では任意の小数精度や範囲外値（プレビュー外中心・Conic の負/100% 超位置など）をそのまま保持できます。
+- **タッチターゲットとポインター保護**: 全コントロールで最小 `44px` タップ領域と `setPointerCapture` / `pointercancel` 時の開始前スナップショット復元を備え、誤操作やマルチタッチ競合を防ぎます。
+- **キーボード代替操作と Reduced Motion**: 角度・位置・Stop 順序入替（`↑` / `↓`）・カラー入力・プリセット操作のすべてをキーボードから実行でき、`prefers-reduced-motion: reduce` にも対応しています。
+
+## このセクションのガイド [#section-pages]
+
+- [Linear / Radial / Conic・Repeating・色編集](/editor-guide/gradient-types)
+- [プリセット管理・JSON Import/Export・CSS インポート](/editor-guide/presets-and-import)

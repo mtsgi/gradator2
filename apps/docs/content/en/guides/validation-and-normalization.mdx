@@ -1,0 +1,24 @@
+---
+title: Validation & Normalization
+description: How to combine validateGradient(unknown) for safe pre-checks and untrusted JSON with normalizeGradient() options including opt-in sortStops.
+---
+
+Running `validateGradient()` and `normalizeGradient()` in the right order gives you complete diagnostic visibility without silently altering CSS rendering semantics.
+
+## Pre-Check → Normalize → Re-Validate [#pipeline]
+
+1. Call `validateGradient(raw)` first if you need pre-normalization warnings (`UNNORMALIZED_ANGLE`, `COLOR_CHANNEL_OUT_OF_RANGE`, `UNORDERED_STOPS`) or fatal errors.
+2. Call `normalizeGradient(raw)` to wrap Linear/Conic angles into `[0, 1 turn)` and clamp finite `srgb`/`hsl` channels while preserving stop order (`sortStops: false` by default).
+3. Pass `{ sortStops: true }` explicitly when you want editor-oriented ascending sorting across comparable stop segments.
+
+## Safely Validating Untrusted JSON (`unknown`) [#unknown-validation]
+
+Pass any `JSON.parse()` output directly to `validateGradient(payload)`. It never throws on `null`, primitives, sparse arrays, or malformed nested fields and reports every issue with its structured `path`.
+
+## Shared Example [#example]
+
+<include meta='title="validation-and-normalize.ts"'>
+  ../../_examples/validation-and-normalize.ts
+</include>
+
+See [Compatibility: Warnings](/compatibility#warnings) and [API Reference: `@gradator/core`](/api-reference/core) for every diagnostic code.

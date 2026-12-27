@@ -1,0 +1,39 @@
+---
+title: データモデル（Gradient・Stop/Hint・単位・色・位置）
+description: LinearGradient・3 分岐 RadialGradient・ConicGradient、ColorStop・ColorHint・決定論的 ID、Angle/Length/Percentage 単位、sRGB/HSL 色モデル、GradientPosition の構造を解説します。
+---
+
+`@gradator/core` の全モデル型は `readonly` プロパティで構成される discriminated union として設計されています。
+
+## 3 種の Gradient と種別固有ジオメトリ [#gradient-kinds]
+
+- **`LinearGradient`** (`kind: 'linear'`): `direction?: LinearDirection`（角度 `LinearAngleDirection` または辺・角 `LinearSideOrCornerDirection`）と `stops: readonly LinearGradientStop[]`。
+- **`RadialGradient`** (`kind: 'radial'`): `shape: 'circle'`（`CircleRadialGradient`）・`shape: 'ellipse'`（`EllipseRadialGradient`）・`shape?: undefined`（`UnspecifiedShapeRadialGradient`）の 3 分岐 union により、形状とサイズ（extent・circle の単一 `Length` 半径・ellipse の 2 軸 `LengthPercentage` 半径）の整合性を型レベルで保証します。中心位置は `position?: GradientPosition`。
+- **`ConicGradient`** (`kind: 'conic'`): `angle?: Angle`（開始角度）、`position?: GradientPosition`、`stops: readonly ConicGradientStop[]`。
+
+## Stop / ColorHint と決定論的 ID [#stops-and-ids]
+
+- `GradientStop<TPosition>` は `ColorStop<TPosition> | ColorHint<TPosition>`（`kind: 'color' | 'hint'`）です。
+- 位置の型は種別ごとに型レベルで制約されます：Linear / Radial は `LengthPercentage`（`Length | Percentage`）、Conic は `AnglePercentage`（`Angle | Percentage`）。
+- すべての Gradient・`ColorStop`・`ColorHint` は空文字不可の `id: string` を持ちます。編集操作（`duplicateStop` 等）や Parser も決定論的 ID（または呼び出し側指定の ID）を前提とし、乱数に依存しません。
+
+## 単位・色・2D 位置 [#units-colors-positions]
+
+- **単位**:
+  - `Angle`: `deg`, `rad`, `grad`, `turn`
+  - `Length`: `px`, `em`, `rem`, `vw`, `vh`, `vmin`, `vmax`, `cm`, `mm`, `in`, `pt`, `pc`
+  - `Percentage`: `%`
+- **色 (`Color`)**:
+  - `SrgbColor`: `{ space: 'srgb', r, g, b, alpha }`（初期モデル基準範囲 `r/g/b: 0..255`, `alpha: 0..1`）
+  - `HslColor`: `{ space: 'hsl', h, s, l, alpha }`（初期モデル基準範囲 `h: [0, 360)`, `s/l: 0..100`, `alpha: 0..1`）
+- **位置 (`GradientPosition`)**: `x: HorizontalPosition` と `y: VerticalPosition` のペアで、値（`positionValue`）・キーワード（`horizontalKeyword` / `verticalKeyword`）・エッジ基準オフセット（`horizontalEdgeOffset` / `verticalEdgeOffset`）を表現します。
+
+## パラメーターデモ：Radial ジオメトリ [#radial-demo]
+
+<GradientParamDemo mode="radial" locale="ja" />
+
+## 共有サンプル（全種別・位置・省略値） [#model-example]
+
+<include meta='title="gradient-models.ts"'>../_examples/gradient-models.ts</include>
+
+すべての生成ヘルパーと型ガードの定義は [API Reference: `@gradator/core`](/api-reference/core) を参照してください。

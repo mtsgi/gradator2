@@ -1,0 +1,19 @@
+---
+title: '@gradator/css API'
+description: '@gradator/css@0.1.0 の全公開 API リファレンス。CSS Serializer・CSS Parser・Result 型・診断コード・関数名ヘルパーの手書き解説と自動生成シグネチャ一覧。'
+---
+
+対象パッケージ: **`@gradator/css@0.1.0`**（開発版・npm 未公開 / runtime dependency は `@gradator/core` のみ）
+
+## 利用上のポイント [#usage-notes]
+
+- **Serializer の精度と正規化分離**: `serializeGradient()`・`serializeDeclaration()` は既定で `precision: null`（丸めなし）・`colorFormat: 'modern'` で出力し、内部で `normalizeGradient()` を自動実行しません。常に `validateGradient()` を実行し、エラー時は失敗・警告のみなら成功結果に `warnings` を添付します。
+- **Parser の診断と原文位置 `span`**: `parseGradient()`・`parseDeclaration()` は CSS として妥当な未対応構文（`oklch()`, `calc()`, `var()`, 複数レイヤー等）を `UNSUPPORTED_SYNTAX` として明示拒否し、Parser 固有エラーには 0-based UTF-16 `span: { start, end }` を付与します。
+- **`parseDeclaration()` のメタデータ**: 返却される `property` および `important` は結果オブジェクト上に独立保持され、`Gradient` モデル自体には追加されません。
+- **実践例と対話検証**: 具体的な利用例は [Serializer と Parser ガイド](/guides/serialization-and-parsing)、対応構文の詳細は [Compatibility](/compatibility)、実ブラウザ検証は [Playground](/playground) を参照してください。
+
+## 公開シンボル一覧（TypeDoc 自動生成） [#generated-symbols]
+
+以下は `packages/css/src/index.ts` から TypeDoc により自動抽出した全 50 公開エクスポートの正確なシグネチャです。
+
+<include>../_generated/api-css.md</include>

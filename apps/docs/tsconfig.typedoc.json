@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@gradator/core": ["../../packages/core/src/index.ts"],
+      "@gradator/css": ["../../packages/css/src/index.ts"]
+    }
+  },
+  "include": ["../../packages/core/src/index.ts", "../../packages/css/src/index.ts"]
+}

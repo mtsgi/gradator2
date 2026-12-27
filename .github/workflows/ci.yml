@@ -37,14 +37,20 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      - name: Build packages and web app
+      - name: Build packages, web app, and docs
         run: npm run build
+
+      - name: Verify API docs, links, audit, and static AI artifacts
+        run: npm run verify:docs
 
       - name: Install Playwright browser
         run: npx vp exec playwright install --with-deps chromium
 
       - name: Run E2E tests
         run: npm run test:e2e
+
+      - name: Run Docs subpath E2E tests
+        run: npx vp exec playwright test --config playwright.docs.config.ts
 
       - name: Build Pages subpath artifact for verification
         run: npm run build:pages

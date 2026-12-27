@@ -1,0 +1,40 @@
+---
+title: Examples
+description: CI-verified TypeScript examples covering Linear, Radial, Conic, Repeating gradients, mixed units, ColorHints, omitted values, double-position stops, and CSS declarations.
+---
+
+Every TypeScript snippet below is included directly from shared files in `apps/docs/content/_examples/` across both Japanese and English pages, and is type-checked and executed in CI with Vitest (`apps/docs/src/examples.test.ts`).
+
+## Interactive Demos: Repeating & Conic [#interactive-demos]
+
+<GradientParamDemo mode="repeating" locale="en" />
+
+<GradientParamDemo mode="conic" locale="en" />
+
+## Repeating, ColorHints & Mixed Units (`px` / `%` / `deg`) [#repeating-and-hints]
+
+Demonstrates hard-stop `repeating-linear-gradient`, mixed `px` and `%` stops with a `ColorHint`, and an angle-based `repeating-conic-gradient`.
+
+<include meta='title="repeating-and-hints.ts"'>../../_examples/repeating-and-hints.ts</include>
+
+## Linear, Radial (Circle / Ellipse), Conic & Omitted Fields [#gradient-models]
+
+Demonstrates side-or-corner directions, unpositioned stops, 4-value `<position>` serialization from edge offsets, and mixed `turn`/`deg`/`%` stops in Conic gradients.
+
+<include meta='title="gradient-models.ts"'>../../_examples/gradient-models.ts</include>
+
+## Double-Position Expansion, CSS Declarations & Diagnostics [#parser-examples]
+
+Demonstrates double-position color stop expansion (`#38bdf8 0% 25%`), unitless `0`, custom property declarations with `!important`, `COLOR_CHANNEL_CLAMPED` warnings, and `UNSUPPORTED_SYNTAX` spans.
+
+<include meta='title="parser-and-diagnostics.ts"'>
+  ../../_examples/parser-and-diagnostics.ts
+</include>
+
+## More Verified Examples [#more-examples]
+
+- [Quickstart (`quickstart.ts`)](/getting-started/quickstart)
+- [Immutable Editing Operations (`editing-operations.ts`)](/guides/creating-and-editing)
+- [Validation & Normalization (`validation-and-normalize.ts`)](/guides/validation-and-normalization)
+- [Serializer Options (`serializer-options.ts`)](/guides/serialization-and-parsing)
+- [Try live inputs in the Playground](/playground)

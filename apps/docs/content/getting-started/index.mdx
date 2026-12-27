@@ -1,0 +1,55 @@
+---
+title: Getting Started
+description: Gradator 2 のパッケージ構成、npm 未公開時の開発版ステータス、リポジトリのワークスペースから @gradator/core と @gradator/css を利用する手順を解説します。
+---
+
+Gradator 2 は、CSS グラデーションを「生成済みの文字列」ではなく「意味的なデータモデル（Semantic Gradient Model）」として扱う TypeScript ツールキットとビジュアルエディタです。
+
+## パッケージ構成と対象バージョン [#packages]
+
+| パッケージ             | バージョン | 責務                                                                    | ランタイム依存                       |
+| ---------------------- | ---------- | ----------------------------------------------------------------------- | ------------------------------------ |
+| `@gradator/core`       | `0.1.0`    | Gradient モデル・型ガード・7 種の非破壊編集操作・正規化・バリデーション | なし（0 依存）                       |
+| `@gradator/css`        | `0.1.0`    | CSS Gradient 関数・CSS 宣言の Parser / Serializer                       | `@gradator/core` のみ                |
+| `apps/web`（エディタ） | `0.1.0`    | Vue 3.5 + Reka UI によるビジュアルエディタ（非公開アプリ）              | `@gradator/core`, `@gradator/css` 他 |
+
+## 公開状況（npm 未公開・開発版） [#availability]
+
+:::warning
+`@gradator/core` および `@gradator/css` は現在 **npm レジストリへ未公開の開発版（`0.1.0`）** です。現時点で `npm install @gradator/core @gradator/css` は実行できません。npm パッケージの公開準備は後続の Issue #21 で実施予定です。
+:::
+
+現在は GitHub リポジトリをクローンし、npm Workspaces 経由でローカルビルド・参照する形で利用できます。
+
+## 動作要件とワークスペース導入 [#workspace-setup]
+
+- **Node.js**: Node.js 26 LTS（リポジトリルート `.node-version` 準拠）
+- **パッケージマネージャ**: npm 12（npm Workspaces）
+- **モジュール形式**: ESM（`"type": "module"`）、TypeScript 型定義（`.d.mts`）同梱
+
+```bash
+git clone https://github.com/mtsgi/gradator2.git
+cd gradator2
+npm ci
+npm run build
+```
+
+リポジトリ内のワークスペースパッケージ（例：`apps/*`）から参照する場合は、`package.json` に通常の semver 範囲で依存を記述します（Gradator 2 では `workspace:*` 記法を使用しません）。
+
+```json
+{
+  "dependencies": {
+    "@gradator/core": "^0.1.0",
+    "@gradator/css": "^0.1.0"
+  }
+}
+```
+
+ビルド成果物は各パッケージの `dist/index.mjs` と `dist/index.d.mts` に出力されます。
+
+## 次のステップ [#next-steps]
+
+- [クイックスタート](/getting-started/quickstart) で最初のモデル生成・CSS 出力・パース往復を試す
+- [Playground](/playground) でブラウザ上から直接 CSS ⇄ Gradient JSON 変換を体験する
+- [Editor Guide](/editor-guide) でビジュアルエディタの操作方法を確認する
+- [Compatibility](/compatibility) で対応構文と制約を確認する

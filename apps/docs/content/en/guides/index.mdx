@@ -1,0 +1,31 @@
+---
+title: Guides
+description: Practical guides for integrating @gradator/core and @gradator/css across creation, immutable editing, validation, normalization, serialization, parsing, and diagnostics.
+---
+
+This section covers practical integration patterns for `@gradator/core` and `@gradator/css`, backed by CI-verified shared TypeScript examples.
+
+## Available Guides [#guide-list]
+
+<CardGroup cols={2}>
+  <Card title="Creating & Editing Gradients" href="/guides/creating-and-editing">
+    All 7 immutable editing operations, Result narrowing, and incompatible unit strategies in
+    setGradientKind.
+  </Card>
+  <Card title="Validation & Normalization" href="/guides/validation-and-normalization">
+    Pre-normalization diagnostics, opt-in stop sorting, and safe unknown JSON validation.
+  </Card>
+  <Card title="Serialization & Parsing" href="/guides/serialization-and-parsing">
+    colorFormat, precision, CSS declarations, double-position stops, span diagnostics, and semantic
+    round-trips.
+  </Card>
+  <Card title="Code Examples" href="/examples">
+    Complete examples covering Linear, Radial, Conic, Repeating, mixed units, and ColorHints.
+  </Card>
+</CardGroup>
+
+## Recommended Pipeline [#recommended-pipeline]
+
+1. **Ingest**: Parse external CSS via `parseGradient()` / `parseDeclaration()`, or validate parsed external JSON via `validateGradient(unknown)`.
+2. **Edit**: Mutate state exclusively through the 7 immutable `@gradator/core` operations and detect real changes with `result.ok && result.gradient !== current`.
+3. **Emit**: Optionally run `normalizeGradient()`, then invoke `serializeGradient()` / `serializeDeclaration()` and surface any returned `warnings`.

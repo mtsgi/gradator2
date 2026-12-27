@@ -1,0 +1,39 @@
+---
+title: Concepts
+description: Gradator 2 の核となる Semantic Gradient Model、フレームワーク非依存アーキテクチャ、repeating フラグ設計、データフローの基本概念を解説します。
+---
+
+Gradator 2 は、CSS 文字列を直接編集するのではなく、型安全な **Semantic Gradient Model** を中心に据えて編集・検証・変換を行います。
+
+## アーキテクチャとデータフロー [#architecture]
+
+```text
+UI / アプリケーション
+  ↓ (@gradator/core 編集操作)
+Gradient Model (immutable)
+  ↓ (validateGradient / normalizeGradient)
+正規化・診断結果
+  ↓ (@gradator/css Serializer)
+CSS 文字列 / CSS 宣言
+```
+
+外部 CSS を取り込む場合は逆方向に流れます：
+
+```text
+CSS 文字列 / CSS 宣言
+  ↓ (@gradator/css Parser)
+Gradient Model + 構造化診断（error / warning）
+```
+
+## 設計原則 [#principles]
+
+1. **フレームワーク非依存・ゼロ依存コア**: `@gradator/core` は Vue・React・ブラウザ DOM API・CSS 文字列解析のいずれにも依存せず、Node.js・ブラウザ・エッジランタイムを問わず再利用できます。
+2. **意味モデルを正本とする**: 空白やコメント・HEX 表記などの書式再現（lossless AST）ではなく、エディタとプログラムから安全に扱える意味的データ構造を正本とします。
+3. **`repeating: boolean` による統一表現**: `repeating-linear-gradient` 等を 6 種類の別型にせず、3 種の `kind: 'linear' | 'radial' | 'conic'` に共通の `repeating: boolean` を持たせています。
+4. **省略の保持**: CSS 構文上の省略（`direction` / `shape` / `size` / `position` / `angle` / Stop `position`）はモデル上で `undefined` として区別し、勝手に CSS デフォルト値を埋めません。
+5. **将来の色空間拡張を見据えた構造**: `Color` は `space` による discriminated union（初期モデルでは `'srgb'` と `'hsl'`）であり、将来の広色域色空間追加へ備えています。
+
+## このセクションの詳細 [#section-pages]
+
+- [データモデル（Gradient・Stop/Hint・ID・単位・色・位置）](/concepts/data-model)
+- [Immutable 編集・構造共有・正規化とバリデーション](/concepts/immutability-and-validation)

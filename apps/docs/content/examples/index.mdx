@@ -1,0 +1,38 @@
+---
+title: Examples
+description: Linear・Radial・Conic・Repeating・混在単位・ColorHint・省略値・Double-position・CSS 宣言解析など、CI で型チェックと実行結果を検証している共有 TypeScript サンプル集。
+---
+
+このページに掲載しているすべての TypeScript コード例は、`apps/docs/content/_examples/` 配下の共有ソースファイルを日英ドキュメントから直接 `<include>` しており、CI 上で TypeScript 型チェックおよび Vitest（`apps/docs/src/examples.test.ts`）による実行結果検証を行っています。
+
+## インタラクティブデモ：Repeating と Conic [#interactive-demos]
+
+<GradientParamDemo mode="repeating" locale="ja" />
+
+<GradientParamDemo mode="conic" locale="ja" />
+
+## Repeating・ColorHint・混在単位（px / % / deg） [#repeating-and-hints]
+
+ハードストップによる `repeating-linear-gradient`、`px` と `%` を混在させた `ColorHint` 付き Linear Gradient、角度ベースの `repeating-conic-gradient` の構築例です。
+
+<include meta='title="repeating-and-hints.ts"'>../_examples/repeating-and-hints.ts</include>
+
+## Linear・Radial（Circle / Ellipse）・Conic・省略値 [#gradient-models]
+
+辺/角キーワード方向、位置省略 Stop、エッジ基準オフセットを含む 4 値 `<position>` 変換、Conic の `turn` / `deg` / `%` 混在モデルの作成例です。
+
+<include meta='title="gradient-models.ts"'>../_examples/gradient-models.ts</include>
+
+## Double-position 展開・CSS 宣言解析・診断 [#parser-examples]
+
+Double-position Color Stop（`#38bdf8 0% 25%`）、単位なし `0`、`!important` 付きカスタムプロパティ宣言、および `COLOR_CHANNEL_CLAMPED` 警告・`UNSUPPORTED_SYNTAX` エラーの取得例です。
+
+<include meta='title="parser-and-diagnostics.ts"'>../_examples/parser-and-diagnostics.ts</include>
+
+## その他の関連サンプル [#more-examples]
+
+- [クイックスタート（`quickstart.ts`）](/getting-started/quickstart)
+- [非破壊編集操作（`editing-operations.ts`）](/guides/creating-and-editing)
+- [バリデーションと正規化（`validation-and-normalize.ts`）](/guides/validation-and-normalization)
+- [Serializer オプション（`serializer-options.ts`）](/guides/serialization-and-parsing)
+- [Playground でインタラクティブに試す](/playground)

@@ -1,0 +1,29 @@
+---
+title: Playground
+description: 実際の @gradator/core・@gradator/css をブラウザ上で直接実行し、CSS ⇄ Gradient JSON 双方向変換・バリデーション・リアルタイムプレビュー・エラー/警告確認ができる専用 Playground。
+---
+
+この Playground は、ドキュメント専用に `@gradator/core` と `@gradator/css` の公開 API を直接呼び出して動作します。ロジックの重複実装や擬似出力は行わず、任意の JavaScript / TypeScript コード実行機能（`eval` 等）も含みません。
+
+<GradientPlayground locale="ja" />
+
+## Playground で試せる機能 [#capabilities]
+
+JavaScript を実行しない環境や AI エージェント向けに、この Playground が利用している実 API のフローを静的に記載します。
+
+1. **CSS → Gradient JSON 変換**:
+   - 解析モード（`自動判定` / `関数単体: parseGradient()` / `CSS宣言: parseDeclaration()`）を切り替えて単一 Gradient 関数または単一 CSS 宣言を解析します。
+   - 正常時は構築された `Gradient` モデルの JSON と `serializeGradient()` / `serializeDeclaration()` の出力を表示し、有効な Serializer 出力のみをリアルタイム CSS プレビューへ反映します。
+   - 宣言モードで解析された `property` と `!important` はメタ情報として表示され、`Gradient` モデルへは格納されません。
+2. **Gradient JSON → CSS 変換**:
+   - 任意の JSON テキストを `JSON.parse()` で安全に読み込み、`@gradator/core` の `validateGradient(unknown)` で構造と値を検証します。
+   - 有効なモデルであれば、`colorFormat`（`modern` / `legacy`）・`precision`・宣言出力オプション・`normalizeGradient()`（`sortStops` 含む）を適用して CSS を生成します。
+3. **診断と安全性**:
+   - 入力を変更すると直前の結果は即座に再評価・無効化され、エラー発生時はプレビューを安全に非表示にします。
+   - Parser エラーには原文の行・列位置とエラーコード（`UNSUPPORTED_SYNTAX`, `SYNTAX_ERROR`, `INVALID_VALUE` 等）、Core エラーには `path`（例: `stops[0].color`）が表示されます。
+   - サンプル切替（全 6 種＋宣言＋警告＋未対応エラー）・リセット・CSS/JSON コピーを備えています。
+
+## 関連ドキュメント [#related]
+
+- ビジュアルにキャンバス操作を行いたい場合は [Gradator 2 ビジュアルエディタ](https://mtsgi.github.io/gradator2/)（[Editor Guide](/editor-guide)）を利用してください。
+- 対応・未対応構文の詳細は [Compatibility](/compatibility) を参照してください。

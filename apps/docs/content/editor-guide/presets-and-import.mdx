@@ -1,0 +1,42 @@
+---
+title: プリセット管理・JSON Import/Export・CSS インポート
+description: 内蔵 7 プリセットとユーザープリセット管理、未保存変更の保護、JSON v1 入出力上限、CSS インポート UI、localStorage 1 世代バックアップと Web Locks の制約を解説します。
+---
+
+Gradator 2 エディタはバックエンドを持たない静的アプリとして、ブラウザ内でのプリセット管理・JSON 共有・CSS インポート機能を備えています。
+
+![プリセット管理（デスクトップ）](/images/presets-desktop.png)
+
+## 内蔵プリセットとユーザープリセット [#presets]
+
+- **内蔵プリセット（7 件・読み取り専用）**: `linear` / `radial` / `conic` × `repeating` の全 6 種別を網羅するサンプルプリセットを常時利用できます。
+- **ユーザープリセット操作**: 新規保存、明示的上書き、別名保存、複製、名前変更、削除、お気に入り切替（更新日時ソート安定のため `updatedAt` は変更しない）、名前検索、種別フィルター、お気に入り絞り込み、更新日時ソートに対応しています。
+- **未保存変更の保護**: 編集中の Gradient モデルと保存基準スナップショットの差分を検知し、別のプリセット読込や新規 CSS インポート前には「保存して読み込む」「変更を破棄して読み込む」「キャンセル」を確認します。編集中プリセットが削除された場合もキャンバス内容は自動置換せず、未保存状態へ安全に移行します。
+
+## JSON Export / Import（v1 スキーマ） [#json-transfer]
+
+個別・全件とも共通の `format: "gradator-presets"` / `version: 1` 配列形式でメタデータと Gradient semantic model をエクスポートできます。
+
+インポート時は以下の検証をすべて通過した場合のみ受け入れ、不正ファイルは全体拒否します：
+
+- **ファイルサイズ上限**: 2 MiB（UTF-8 バイト数）
+- **プリセット件数上限**: 500 件
+- **1 プリセットあたり Stop 数上限**: 256 件
+- **重複 ID・未知バージョン・モデル検証**: `@gradator/core` の `validateGradient()` で厳格検証（Core 警告のみなら暗黙正規化せず保持・表示）
+- **ID 競合時の処理**: 完全一致は自動スキップ、ID 競合は「別 ID で追加」「既存を上書き」「スキップ」を明示選択して一括保存します。
+
+## CSS インポート UI [#css-import]
+
+![CSS インポートダイアログ（デスクトップ）](/images/css-import-dialog-desktop.png)
+
+`@gradator/css` の公開 API `parseGradient()` / `parseDeclaration()` を利用して、単一 Gradient 関数または単一 CSS 宣言を解析し、「プリセットに保存」または「エディタで開く」を選択できます。
+
+- 解析エラー時は原文の行・列と抜粋位置を表示し、適用・保存ボタンを無効化します。
+- 複数レイヤー、`var()`、`calc()`、`oklch()` / 色補間空間、ルールセット `{ ... }` 等は未対応構文として明示拒否します（[Compatibility](/compatibility#unsupported-css) 参照）。
+- 宣言の `property` および `!important` はダイアログ上の確認表示にのみ使用し、`Gradient` モデル・プリセット JSON・エディタ CSS 出力には保持しません。
+
+## `localStorage` 永続化・復旧・構造的制約 [#storage-constraints]
+
+- **主キーと 1 世代バックアップ**: 主キー `gradator2.presets`（`version: 1` + `revision`）と 1 世代バックアップ `gradator2.presets.backup` に保存します。主データ破損時や主キー欠損＋バックアップ残存時は自動上書きせず、復旧ダイアログ（明示確認付き復元・破損原文ダウンロード・明示初期化）を表示します。
+- **未知将来バージョンの保護**: 主キー・バックアップ双方の `version > 1` データは通常の破損と誤認せず、自動ダウングレードや上書きから保護します。
+- **Web Locks と構造的制約**: `navigator.locks`（Web Locks API）対応環境では書込・復旧操作を `gradator2.presets.lock` で直列化し、`storage` イベントと `revision` 照合で他タブ競合を検出します。ただし `localStorage` は複数キーにまたがるトランザクションを持たないため、`backup` 書込成功後に `primary` 書込が失敗した場合の 2 キー間原子性、および Web Locks 非対応ブラウザでの完全同時書込時の微小な競合窓は構造的制約として残ります。

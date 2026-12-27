@@ -3,6 +3,7 @@ dist/
 dist-pages/
 coverage/
 .vite/
+.blume/
 .DS_Store
 *.local
 .env

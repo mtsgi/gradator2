@@ -1,0 +1,31 @@
+---
+title: クイックスタート
+description: '@gradator/core で Gradient モデルを作成し、@gradator/css の serializeGradient・serializeDeclaration・parseGradient で相互変換する最小手順。'
+---
+
+以下のサンプルは、実際に CI で型チェックと Vitest 実行検証を行っている共有 TypeScript ファイル（`quickstart.ts`）です。
+
+## 最小の生成・シリアライズ・解析例 [#minimal-example]
+
+<include meta='title="quickstart.ts"'>../_examples/quickstart.ts</include>
+
+### 実行結果 [#expected-output]
+
+- `css`:
+  `linear-gradient(135deg, rgb(56 189 248) 0%, hsl(239 89% 74%) 50%, rgb(236 72 153) 100%)`
+- `declaration`:
+  `background-image: linear-gradient(135deg, rgb(56 189 248) 0%, hsl(239 89% 74%) 50%, rgb(236 72 153) 100%);`
+- `roundTrippedCss`:
+  `serializeGradient()` の結果を `parseGradient()` へ渡し再シリアライズすると、同一の意味的 CSS が得られます。
+
+## 設計上の重要ポイント [#key-points]
+
+1. **例外を投げない Result 型**: `serializeGradient()`・`serializeDeclaration()`・`parseGradient()`・`parseDeclaration()` および `@gradator/core` の編集操作はすべて `{ ok: true, ... } | { ok: false, ... }` 形式の Result 型を返します。型ガード（`isGradientSerializeSuccess()`・`isParseGradientSuccess()` 等）で安全に分岐できます。
+2. **自動バリデーション**: Serializer と Parser は内部で必ず `@gradator/core` の `validateGradient()` を呼び出します。エラーがある場合は失敗結果を返し、不正な CSS を出力しません。
+3. **暗黙の正規化を行わない**: 角度の折り返しや色チャンネルのクランプが必要な場合は、呼び出し側で明示的に `normalizeGradient()` を実行します（詳細は [Validation & Normalization ガイド](/guides/validation-and-normalization) を参照）。
+
+## 関連ページ [#related]
+
+- [Concepts: Data Model](/concepts/data-model)
+- [Guides: Serialization & Parsing](/guides/serialization-and-parsing)
+- [Playground](/playground)

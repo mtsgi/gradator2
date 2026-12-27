@@ -1,0 +1,19 @@
+---
+title: '@gradator/core API'
+description: '@gradator/core@0.1.0 の全公開 API リファレンス。Gradient モデル・Stop/Hint・色・位置・単位・7 編集操作・正規化・バリデーションの手書き解説と自動生成シグネチャ一覧。'
+---
+
+対象パッケージ: **`@gradator/core@0.1.0`**（開発版・npm 未公開 / runtime dependency 0）
+
+## 利用上のポイント [#usage-notes]
+
+- **モデル作成と型ガード**: `createLinearGradient` / `createRadialGradient` / `createConicGradient` および `srgb` / `hsl` / `angle` / `length` / `percentage` などの値生成ヘルパーを利用することで、判別タグ（`kind`, `space`, `unit`）の記述ミスを防げます。型ガードは判別タグの絞り込み専用であり、値範囲検証は `validateGradient()` が担当します。
+- **編集操作と Undo/Redo**: 7 つの編集操作（`addStop`, `removeStop`, `updateStop`, `moveStop`, `duplicateStop`, `setRepeating`, `setGradientKind`）はすべて `GradientOperationResult` を返し、no-op 時は入力と同一参照（`===`）を返します。
+- **正規化と事前診断**: `normalizeGradient()` は既定で `sortStops: false` です。正規化前の警告（`UNNORMALIZED_ANGLE` 等）を取得したい場合は、先に `validateGradient()` を呼び出してください。
+- **実践例**: 具体的なコード例は [作成と非破壊編集](/guides/creating-and-editing) および [バリデーションと正規化](/guides/validation-and-normalization) を参照してください。
+
+## 公開シンボル一覧（TypeDoc 自動生成） [#generated-symbols]
+
+以下は `packages/core/src/index.ts` から TypeDoc により自動抽出した全 187 公開エクスポートの正確なシグネチャです。
+
+<include>../_generated/api-core.md</include>

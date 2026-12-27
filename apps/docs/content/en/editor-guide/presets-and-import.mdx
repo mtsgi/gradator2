@@ -1,0 +1,42 @@
+---
+title: Presets, JSON Import/Export & CSS Import
+description: Built-in and user presets, unsaved-change protection, JSON v1 transfer limits, CSS import UI, and localStorage backup and Web Locks constraints in Gradator 2.
+---
+
+As a fully static web application with no backend, Gradator 2 provides browser-local preset management, portable JSON export/import, and CSS import directly inside the editor.
+
+![Preset Management on Desktop](/images/presets-desktop.png)
+
+## Built-in & User Presets [#presets]
+
+- **7 Read-Only Built-in Presets**: Cover all 6 gradient variants (`linear`, `radial`, `conic` × `repeating`) out of the box.
+- **User Preset Actions**: Save new, explicit overwrite, save as copy, duplicate, rename, delete, toggle favorite (without altering `updatedAt` so sort order stays stable), search by name, filter by kind or favorite, and sort by update time.
+- **Unsaved Change Protection**: Compares the active gradient against its saved baseline snapshot and prompts (`Save & Load`, `Discard & Load`, `Cancel`) before switching presets or applying a new CSS import. Deleting an active preset in the panel or another tab never wipes the canvas—it detaches the link and marks the canvas unsaved.
+
+## JSON Export / Import (v1 Schema) [#json-transfer]
+
+Single and bulk exports share the same `format: "gradator-presets"` / `version: 1` array format containing metadata and the semantic `Gradient` model.
+
+Imports enforce strict whole-file validation before persisting:
+
+- **Maximum file size**: 2 MiB (UTF-8 bytes)
+- **Maximum preset count**: 500 presets
+- **Maximum stops per preset**: 256 stops
+- **Schema & model checks**: Rejects duplicate IDs, unknown versions, and any model failing `@gradator/core`'s `validateGradient()` (Core warnings are preserved and surfaced without implicit normalization).
+- **Conflict resolution**: Identical records skip automatically; ID conflicts prompt for explicit choice (`Import with new ID`, `Overwrite existing`, or `Skip`).
+
+## CSS Import UI [#css-import]
+
+![CSS Import Dialog on Desktop](/images/css-import-dialog-desktop.png)
+
+Uses `@gradator/css`'s `parseGradient()` and `parseDeclaration()` directly to import a single gradient function or single CSS declaration, then either save it as a preset or open it in the editor.
+
+- Displays source line/column excerpts for errors and disables apply/save until valid.
+- Rejects multi-layer values, `var()`, `calc()`, `oklch()` / color interpolation spaces, and rulesets `{ ... }` explicitly (see [Compatibility](/compatibility#unsupported-css)).
+- Declaration `property` and `!important` metadata are shown in the dialog for inspection only and are not stored in the `Gradient` model, preset JSON, or editor CSS output.
+
+## `localStorage` Persistence, Recovery & Constraints [#storage-constraints]
+
+- **Primary Key & 1-Generation Backup**: Persists to `gradator2.presets` (`version: 1` + `revision`) with a 1-generation backup in `gradator2.presets.backup`. If the primary payload is corrupted or missing while a backup exists, the editor never silently overwrites storage—it presents a recovery dialog offering confirmed restore, raw backup download, or explicit reset.
+- **Future-Version Protection**: Unknown future versions (`version > 1`) in either key are protected from automatic downgrade or reset.
+- **Web Locks & Structural Limits**: When `navigator.locks` (Web Locks API) is available, writes and recovery operations serialize under `gradator2.presets.lock`, paired with `revision` checks and `storage` event syncing across tabs. Because `localStorage` lacks native multi-key transactions, hardware-level atomicity across `backup` and `primary` keys and narrow simultaneous-write windows in browsers without Web Locks remain structural limitations.

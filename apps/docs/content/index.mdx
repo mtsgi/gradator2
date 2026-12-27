@@ -1,0 +1,69 @@
+---
+title: Gradator 2 ドキュメント
+description: Gradator 2 の公開ドキュメント。フレームワーク非依存の TypeScript パッケージ @gradator/core・@gradator/css とビジュアルエディタの使い方を網羅しています。
+---
+
+<div class="g2-hero-banner">
+  <strong>Gradator 2 — CSS グラデーションツールキット＆ビジュアルエディタ</strong>
+  <p>
+    CSS グラデーションの意味的なデータモデル、非破壊編集、バリデーション、CSS
+    解析・シリアライズを提供する TypeScript
+    ライブラリ群と、それらを直接利用するビジュアルエディタの公式ドキュメントです。
+  </p>
+  <div class="g2-hero-meta">
+    <span class="g2-pill">@gradator/core@0.1.0</span>
+    <span class="g2-pill">@gradator/css@0.1.0</span>
+    <span class="g2-pill g2-pill--dev">開発版・npm 未公開</span>
+  </div>
+</div>
+
+## 対象範囲と現在ステータス [#overview]
+
+Gradator 2 は次の 3 つの構成要素から成り立っています。
+
+- **`@gradator/core`（v0.1.0）**: Vue や DOM に依存しない純粋 TypeScript の Gradient データモデル、7 種の非破壊編集操作、正規化・バリデーション API（runtime dependency 0）。
+- **`@gradator/css`（v0.1.0）**: `@gradator/core` のモデルと CSS Gradient 文字列（全 6 種および CSS 宣言）を相互変換する自前 Tokenizer / Parser・Serializer。
+- **Gradator 2 ビジュアルエディタ（`apps/web`）**: `linear` / `radial` / `conic` および各 `repeating-*` に対応した Interactive Canvas、プリセット管理、JSON Import/Export、CSS インポート UI を備えた静的 Web アプリ（[エディタを開く](https://mtsgi.github.io/gradator2/)）。
+
+:::note
+現在 `@gradator/core` と `@gradator/css` は **v0.1.0 の開発版（npm レジストリ未公開）** です。導入手順はリポジトリの npm Workspaces を前提として記載しています。npm 公開準備は Issue #21 で予定しています。詳細は [Compatibility](/compatibility) を参照してください。
+:::
+
+## インタラクティブデモ [#quick-demo]
+
+下のデモはページ内で実際の `@gradator/core` と `@gradator/css` を呼び出してリアルタイムに CSS を生成しています。
+
+<GradientParamDemo mode="linear" locale="ja" />
+
+## セクション一覧 [#sections]
+
+<CardGroup cols={2}>
+  <Card title="Getting Started" href="/getting-started">
+    プロジェクト概要、npm 未公開時のワークスペース導入手順、最小の生成・解析サンプル。
+  </Card>
+  <Card title="Editor Guide" href="/editor-guide">
+    Linear / Radial / Conic・Repeating エディタ、モバイル操作、プリセット管理、JSON/CSS 入出力。
+  </Card>
+  <Card title="Concepts" href="/concepts">
+    Semantic Gradient Model、immutable 編集と構造共有、Stop/Hint・単位・色・バリデーション設計。
+  </Card>
+  <Card title="Guides" href="/guides">
+    作成・編集・検証・正規化・Serializer・Parser・エラー/警告ハンドリングの実践ガイド。
+  </Card>
+  <Card title="Examples" href="/examples">
+    Linear / Radial / Conic・Repeating・混在単位・ColorHint・宣言解析の CI 検証済みサンプル。
+  </Card>
+  <Card title="Playground" href="/playground">
+    実ライブラリによる CSS ⇄ Gradient JSON 双方向変換、検証、リアルタイムプレビュー。
+  </Card>
+  <Card title="API Reference" href="/api-reference">
+    TypeDoc 自動生成と手書き解説による @gradator/core・@gradator/css 全公開 API リファレンス。
+  </Card>
+  <Card title="Compatibility" href="/compatibility">
+    対応・未対応 CSS 構文、警告一覧、色空間・ブラウザ・localStorage・AI 静的配信の制約。
+  </Card>
+</CardGroup>
+
+## AI エージェント向け静的リソース [#ai-resources]
+
+このドキュメントサイトはサーバー不要の静的構成で、`llms.txt`・`llms-full.txt`・ページ単位の `.md` ミラー・静的 JSON API（`/api/docs/pages.json`）・OpenAPI 3.1（`/openapi.json`）・`agent-readability.json` を自動出力しています。MCP サーバーや Ask AI チャットなどサーバー実行環境が必要な機能は提供していません（詳細は [Compatibility](/compatibility#ai-static-delivery) を参照）。

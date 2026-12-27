@@ -1,0 +1,55 @@
+---
+title: Getting Started
+description: Learn the Gradator 2 package layout, current unpublished v0.1.0 development status, and how to use @gradator/core and @gradator/css from the repository workspace.
+---
+
+Gradator 2 is a TypeScript toolkit and visual editor that models CSS gradients as semantic data structures rather than raw strings.
+
+## Package Layout & Target Versions [#packages]
+
+| Package             | Version | Responsibility                                                                                  | Runtime Dependencies                    |
+| ------------------- | ------- | ----------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `@gradator/core`    | `0.1.0` | Semantic gradient model, type guards, 7 immutable editing operations, normalization, validation | None (zero dependencies)                |
+| `@gradator/css`     | `0.1.0` | CSS gradient function and declaration parser / serializer                                       | `@gradator/core` only                   |
+| `apps/web` (Editor) | `0.1.0` | Vue 3.5 + Reka UI visual editor application                                                     | `@gradator/core`, `@gradator/css`, etc. |
+
+## Publishing Status (Not Yet on npm) [#availability]
+
+:::warning
+`@gradator/core` and `@gradator/css` are currently **v0.1.0 development packages that have not been published to npm**. Running `npm install @gradator/core @gradator/css` from the public registry is not yet available; npm publishing preparation is tracked in Issue #21.
+:::
+
+Until publication, clone the repository and use the packages via npm Workspaces.
+
+## Requirements & Workspace Setup [#workspace-setup]
+
+- **Node.js**: Node.js 26 LTS (specified by `.node-version`)
+- **Package manager**: npm 12 (npm Workspaces)
+- **Module format**: ESM (`"type": "module"`) with bundled TypeScript declarations (`.d.mts`)
+
+```bash
+git clone https://github.com/mtsgi/gradator2.git
+cd gradator2
+npm ci
+npm run build
+```
+
+When referencing the packages from another workspace inside the monorepo, declare standard semver ranges in `package.json` (Gradator 2 avoids `workspace:*` protocol specifiers):
+
+```json
+{
+  "dependencies": {
+    "@gradator/core": "^0.1.0",
+    "@gradator/css": "^0.1.0"
+  }
+}
+```
+
+Built outputs are emitted to `dist/index.mjs` and `dist/index.d.mts` in each package.
+
+## Next Steps [#next-steps]
+
+- Follow the [Quickstart](/getting-started/quickstart) to create, serialize, and parse your first gradient.
+- Experiment interactively in the [Playground](/playground).
+- Read the [Editor Guide](/editor-guide) for visual editing, presets, and import/export workflows.
+- Check [Compatibility](/compatibility) for supported CSS syntax and explicit limitations.

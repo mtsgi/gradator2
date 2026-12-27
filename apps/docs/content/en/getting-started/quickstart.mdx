@@ -1,0 +1,31 @@
+---
+title: Quickstart
+description: Build your first gradient model with @gradator/core and convert it to and from CSS using serializeGradient, serializeDeclaration, and parseGradient in @gradator/css.
+---
+
+The code below is included directly from a shared TypeScript file (`quickstart.ts`) that is type-checked and executed in CI with Vitest.
+
+## Minimal Create, Serialize & Parse Example [#minimal-example]
+
+<include meta='title="quickstart.ts"'>../../_examples/quickstart.ts</include>
+
+### Expected Output [#expected-output]
+
+- `css`:
+  `linear-gradient(135deg, rgb(56 189 248) 0%, hsl(239 89% 74%) 50%, rgb(236 72 153) 100%)`
+- `declaration`:
+  `background-image: linear-gradient(135deg, rgb(56 189 248) 0%, hsl(239 89% 74%) 50%, rgb(236 72 153) 100%);`
+- `roundTrippedCss`:
+  Passing the serialized CSS back through `parseGradient()` and `serializeGradient()` yields the exact same semantic CSS string.
+
+## Key Design Takeaways [#key-points]
+
+1. **Exception-free Result unions**: `serializeGradient()`, `serializeDeclaration()`, `parseGradient()`, `parseDeclaration()`, and all `@gradator/core` editing operations return `{ ok: true, ... } | { ok: false, ... }`. Narrow them safely with guards such as `isGradientSerializeSuccess()` and `isParseGradientSuccess()`.
+2. **Built-in validation**: Both the serializer and parser always invoke `@gradator/core`'s `validateGradient()`. Errors prevent invalid output, while warnings are returned alongside valid results.
+3. **No hidden normalization**: Neither serializer nor parser automatically calls `normalizeGradient()`. Call it explicitly whenever you want wrapped angles or clamped channels (see [Validation & Normalization](/guides/validation-and-normalization)).
+
+## Related Pages [#related]
+
+- [Concepts: Data Model](/concepts/data-model)
+- [Guides: Serialization & Parsing](/guides/serialization-and-parsing)
+- [Playground](/playground)

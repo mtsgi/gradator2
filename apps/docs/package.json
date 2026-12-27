@@ -1,0 +1,24 @@
+{
+  "name": "@gradator/docs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Public bilingual documentation site for Gradator 2 powered by Blume",
+  "type": "module",
+  "scripts": {
+    "dev": "blume dev",
+    "preview": "blume preview",
+    "validate": "blume validate --strict",
+    "audit": "blume audit"
+  },
+  "dependencies": {
+    "@gradator/core": "^0.1.0",
+    "@gradator/css": "^0.1.0",
+    "vue": "~3.5.46"
+  },
+  "devDependencies": {
+    "@astrojs/vue": "^7.0.0",
+    "blume": "^2.3.2",
+    "typedoc": "^0.28.20",
+    "typescript": "^6.0.3"
+  }
+}

@@ -1,0 +1,39 @@
+---
+title: Data Model (Gradients, Stops, Units, Colors & Positions)
+description: Detailed structure of LinearGradient, 3-way RadialGradient, ConicGradient, ColorStop/ColorHint, deterministic IDs, units, sRGB/HSL colors, and GradientPosition.
+---
+
+Every data type in `@gradator/core` is modeled as a `readonly` discriminated union so invalid geometry or unit combinations are caught at compile time and validated at runtime.
+
+## Three Gradient Kinds & Geometry [#gradient-kinds]
+
+- **`LinearGradient`** (`kind: 'linear'`): `direction?: LinearDirection` (`LinearAngleDirection` or `LinearSideOrCornerDirection`) and `stops: readonly LinearGradientStop[]`.
+- **`RadialGradient`** (`kind: 'radial'`): A 3-branch union (`CircleRadialGradient`, `EllipseRadialGradient`, `UnspecifiedShapeRadialGradient`) enforcing shape-to-size compatibility at the type level (extents, single `<length>` circle radius, or two-axis `<length-percentage>` ellipse radii), plus optional `position?: GradientPosition`.
+- **`ConicGradient`** (`kind: 'conic'`): Optional starting `angle?: Angle`, optional `position?: GradientPosition`, and `stops: readonly ConicGradientStop[]`.
+
+## Stops, Color Hints & Deterministic IDs [#stops-and-ids]
+
+- `GradientStop<TPosition>` is `ColorStop<TPosition> | ColorHint<TPosition>` (`kind: 'color' | 'hint'`).
+- Stop position units are constrained per gradient kind: `LengthPercentage` for linear/radial and `AnglePercentage` for conic.
+- Every gradient, `ColorStop`, and `ColorHint` carries a non-empty `id: string`. Editing operations (such as `duplicateStop`) and the CSS parser use explicit or deterministic IDs rather than hidden randomness.
+
+## Units, Colors & 2D Positions [#units-colors-positions]
+
+- **Units**:
+  - `Angle`: `deg`, `rad`, `grad`, `turn`
+  - `Length`: `px`, `em`, `rem`, `vw`, `vh`, `vmin`, `vmax`, `cm`, `mm`, `in`, `pt`, `pc`
+  - `Percentage`: `%`
+- **Colors (`Color`)**:
+  - `SrgbColor`: `{ space: 'srgb', r, g, b, alpha }` (initial bounds: `r/g/b: 0..255`, `alpha: 0..1`)
+  - `HslColor`: `{ space: 'hsl', h, s, l, alpha }` (initial bounds: `h: [0, 360)`, `s/l: 0..100`, `alpha: 0..1`)
+- **Positions (`GradientPosition`)**: Pairs `x: HorizontalPosition` and `y: VerticalPosition`, supporting numeric values (`positionValue`), keywords (`horizontalKeyword` / `verticalKeyword`), and edge offsets (`horizontalEdgeOffset` / `verticalEdgeOffset`).
+
+## Interactive Demo: Radial Geometry [#radial-demo]
+
+<GradientParamDemo mode="radial" locale="en" />
+
+## Shared Example (All Kinds, Positions & Omitted Fields) [#model-example]
+
+<include meta='title="gradient-models.ts"'>../../_examples/gradient-models.ts</include>
+
+See [API Reference: `@gradator/core`](/api-reference/core) for the complete list of constructors and type guards.

@@ -1,0 +1,39 @@
+---
+title: Concepts
+description: Core architectural principles of Gradator 2 including the framework-agnostic Semantic Gradient Model, repeating flag design, and bidirectional CSS data flow.
+---
+
+Instead of manipulating raw CSS strings, Gradator 2 centers all editing, validation, serialization, and parsing around a strongly typed **Semantic Gradient Model**.
+
+## Architecture & Data Flow [#architecture]
+
+```text
+UI / Application
+  ↓ (@gradator/core editing operations)
+Gradient Model (immutable)
+  ↓ (validateGradient / normalizeGradient)
+Normalized Model + Diagnostics
+  ↓ (@gradator/css Serializer)
+CSS Function / CSS Declaration
+```
+
+Importing CSS flows in reverse:
+
+```text
+CSS Function / CSS Declaration
+  ↓ (@gradator/css Parser)
+Gradient Model + Structured Diagnostics (errors / warnings)
+```
+
+## Core Principles [#principles]
+
+1. **Framework-agnostic, zero-dependency core**: `@gradator/core` has zero runtime dependencies and touches no DOM or UI framework APIs, making it portable across Node.js, browsers, and build tools.
+2. **Semantic model over lossless AST**: Gradator prioritizes clean semantic editing and semantic round-trips over preserving original whitespace, comments, or HEX formatting.
+3. **Unified `repeating: boolean`**: Rather than defining 6 separate gradient types, `linear`, `radial`, and `conic` each carry a shared `repeating: boolean` flag.
+4. **Explicit omission**: Optional CSS geometry properties (`direction`, `shape`, `size`, `position`, `angle`, and stop `position`) remain `undefined` when omitted rather than being filled with implicit CSS defaults.
+5. **Extensible color union**: `Color` is a discriminated union keyed by `space` (`'srgb'` and `'hsl'` in v0.1.0), designed to extend cleanly to future color spaces.
+
+## Deep Dives [#section-pages]
+
+- [Data Model (Gradients, Stops/Hints, IDs, Units, Colors & Positions)](/concepts/data-model)
+- [Immutability, Structural Sharing, Normalization & Validation](/concepts/immutability-and-validation)
