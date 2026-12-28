@@ -9,11 +9,7 @@ description: Public documentation for Gradator 2 covering the framework-agnostic
     Official documentation for the framework-agnostic TypeScript gradient data model, immutable
     editing operations, validation, CSS parser/serializer, and interactive visual editor.
   </p>
-  <div class="g2-hero-meta">
-    <span class="g2-pill">@gradator/core@0.1.0</span>
-    <span class="g2-pill">@gradator/css@0.1.0</span>
-    <span class="g2-pill g2-pill--dev">Development preview · Not published on npm</span>
-  </div>
+  <BuildInfoPills locale="en" />
 </div>
 
 ## Overview & Current Status [#overview]
@@ -22,7 +18,12 @@ Gradator 2 consists of three closely aligned parts:
 
 - **`@gradator/core` (v0.1.0)**: Pure TypeScript semantic gradient model, 7 immutable editing operations, and normalization/validation APIs with zero runtime dependencies.
 - **`@gradator/css` (v0.1.0)**: Self-contained CSS gradient tokenizer/parser and serializer converting between `@gradator/core` models and all 6 CSS gradient functions plus CSS declarations.
-- **Gradator 2 Visual Editor (`apps/web`)**: Interactive `linear`, `radial`, `conic`, and `repeating-*` canvas editor with preset management, JSON import/export, and CSS import UI ([Open Editor](https://mtsgi.github.io/gradator2/)).
+- **Gradator 2 Visual Editor (`apps/web`)**: Interactive `linear`, `radial`, `conic`, and `repeating-*` canvas editor with preset management, JSON import/export, and CSS import UI.
+
+<EditorLink
+  label="Open Gradator 2 Visual Editor"
+  description="Create and edit CSS gradients visually in the browser"
+/>
 
 :::note
 `@gradator/core` and `@gradator/css` are currently **v0.1.0 development packages not yet published to the npm registry**. Until npm publishing is prepared in Issue #21, consume them from the repository workspace. See [Compatibility](/compatibility) for full status and constraints.

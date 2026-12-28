@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "mode": "auto",
+  "pinnedSha": null,
+  "note": "Persistent GitHub Pages publish policy on master. Keep mode as \"auto\" for automatic master deploys, or set mode to \"pinned\" with a 40-char lowercase commit SHA on master history."
+}

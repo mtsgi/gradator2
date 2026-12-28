@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { resolveSiteConfig } from '../../../scripts/lib/site-config.ts';
 
-const BASE = '/gradator2/docs';
+const SITE = resolveSiteConfig({ mode: 'docs', env: process.env });
+const BASE = SITE.docsBaseNoTrailing;
 
 test.describe('Gradator 2 Docs Playground E2E', () => {
   test('converts CSS to Gradient JSON across 6 gradient kinds, warnings, and unsupported errors', async ({

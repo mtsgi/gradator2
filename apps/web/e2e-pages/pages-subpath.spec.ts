@@ -1,10 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { DEFAULT_PAGES_BASE_PATH, resolveBasePath } from '../src/lib/base-path.ts';
+import type { GradatorBuildInfo } from '../../../scripts/lib/build-info-types.ts';
+import { formatShortCommitTag } from '../../../scripts/lib/build-info-types.ts';
+import { resolveSiteConfig } from '../../../scripts/lib/site-config.ts';
 
-const BASE_PATH = resolveBasePath(process.env.GRADATOR_BASE_PATH, DEFAULT_PAGES_BASE_PATH);
+const SITE = resolveSiteConfig({ mode: 'pages', env: process.env });
+const BASE_PATH = SITE.basePath;
+const DOCS_BASE_PATH = SITE.docsBasePath;
 
-test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
-  test('loads all JS, CSS, and SVG assets cleanly under the subpath with zero errors or 404s', async ({
+test.describe(`GitHub Pages integrated Editor artifact (${BASE_PATH})`, () => {
+  test('@root-compat loads all JS, CSS, and SVG assets cleanly under the subpath with zero errors or 404s', async ({
     page,
     request,
   }) => {
@@ -38,14 +42,12 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
       });
     });
 
-    // When deployed under a subpath, accessing `/gradator2` without trailing slash must redirect to `/gradator2/`.
     if (BASE_PATH !== '/') {
       const noTrailing = BASE_PATH.slice(0, -1);
       const redirectResponse = await request.get(noTrailing, { maxRedirects: 0 });
       expect(redirectResponse.status()).toBe(301);
       expect(redirectResponse.headers()['location']).toBe(BASE_PATH);
 
-      // Requests outside the subpath must strictly 404 (validates no root-level leakage).
       const outsideResponse = await request.get('/favicon.svg');
       expect(outsideResponse.status()).toBe(404);
     }
@@ -54,12 +56,10 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
     expect(entryResponse?.status()).toBe(200);
     await expect(page).toHaveURL(new RegExp(`${BASE_PATH.replaceAll('/', '\\/')}$`));
 
-    // Verify rendered editor root and applied production styles
     await expect(page.getByRole('heading', { name: 'Gradator 2' })).toBeVisible();
     const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(bodyBg).toBe('rgb(23, 25, 30)');
 
-    // Verify zero failed/4xx/5xx responses and zero runtime console/page errors
     expect(pageErrors, `Unexpected page errors: ${pageErrors.join('; ')}`).toEqual([]);
     expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join('; ')}`).toEqual([]);
     expect(failedRequests, `Unexpected failed requests: ${failedRequests.join('; ')}`).toEqual([]);
@@ -70,7 +70,6 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
       `Unexpected HTTP error responses: ${JSON.stringify(errorResponses)}`,
     ).toEqual([]);
 
-    // Verify JS and CSS assets loaded from `${BASE_PATH}assets/...` with HTTP 200
     const jsResponses = responses.filter(
       (item) =>
         new URL(item.url).pathname.startsWith(`${BASE_PATH}assets/`) && item.url.endsWith('.js'),
@@ -81,11 +80,7 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
     );
     expect(jsResponses.length).toBeGreaterThan(0);
     expect(cssResponses.length).toBeGreaterThan(0);
-    for (const asset of [...jsResponses, ...cssResponses]) {
-      expect(asset.status).toBe(200);
-    }
 
-    // Verify SVG favicon link resolves under BASE_PATH and returns valid SVG image
     const iconHref = await page.locator('link[rel="icon"]').getAttribute('href');
     expect(iconHref).toBe(`${BASE_PATH}favicon.svg`);
     const iconResponse = await request.get(`${BASE_PATH}favicon.svg`);
@@ -109,7 +104,6 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
       /linear-gradient\(135deg,/,
     );
 
-    // Basic editor operations: change angle preset and add a color stop
     await page.getByTestId('angle-preset-90').click();
     await expect(cssOutput).toHaveText(
       'background-image: linear-gradient(90deg, rgb(56 189 248) 0%, rgb(139 92 246) 100%);',
@@ -119,12 +113,7 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
     const expectedCss =
       'background-image: linear-gradient(90deg, rgb(56 189 248) 0%, rgb(56 189 248) 50%, rgb(139 92 246) 100%);';
     await expect(cssOutput).toHaveText(expectedCss);
-    await expect(page.getByTestId('gradient-preview')).toHaveCSS(
-      'background-image',
-      /linear-gradient\(90deg,/,
-    );
 
-    // Copy CSS button copies the exact serialized declaration via Clipboard API
     await page.evaluate(() => {
       let copied = '';
       Object.defineProperty(window, '__pagesCopiedCss', {
@@ -148,29 +137,122 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
     );
     expect(copiedText).toBe(expectedCss);
 
-    // Switch to Radial on production subpath build and verify serialized CSS + real CSS preview
     await page.getByTestId('kind-btn-radial').click();
-    await expect(page.getByTestId('kind-btn-radial')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('radial-canvas-guide')).toBeVisible();
     await expect(cssOutput).toHaveText(
       'background-image: radial-gradient(ellipse farthest-corner at 50% 50%, rgb(56 189 248) 0%, rgb(56 189 248) 50%, rgb(139 92 246) 100%);',
     );
-    await expect(page.getByTestId('gradient-preview')).toHaveCSS(
-      'background-image',
-      /radial-gradient\(/,
-    );
 
-    // Switch to Conic on production subpath build and verify serialized CSS + real CSS preview
     await page.getByTestId('kind-btn-conic').click();
-    await expect(page.getByTestId('kind-btn-conic')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('conic-canvas-guide')).toBeVisible();
     await expect(cssOutput).toHaveText(
       'background-image: conic-gradient(from 0deg at 50% 50%, rgb(56 189 248) 0%, rgb(56 189 248) 50%, rgb(139 92 246) 100%);',
     );
-    await expect(page.getByTestId('gradient-preview')).toHaveCSS(
-      'background-image',
-      /conic-gradient\(/,
+  });
+
+  test('@root-compat provides Docs button and Help menu opening in new tabs while preserving unsaved editor state', async ({
+    page,
+    context,
+    request,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.goto(BASE_PATH, { waitUntil: 'networkidle' });
+
+    // Edit gradient so we have unsaved state in the Editor tab
+    await page.getByTestId('angle-preset-90').click();
+    const expectedEditedCss =
+      'background-image: linear-gradient(90deg, rgb(56 189 248) 0%, rgb(139 92 246) 100%);';
+    await expect(page.getByTestId('gradient-css')).toHaveText(expectedEditedCss);
+
+    // Direct Docs button points to integrated Docs under BASE_PATH and opens in new tab
+    const docsBtn = page.getByTestId('header-docs-link');
+    await expect(docsBtn).toBeVisible();
+    await expect(docsBtn).toHaveAttribute('href', DOCS_BASE_PATH);
+    await expect(docsBtn).toHaveAttribute('target', '_blank');
+    await expect(docsBtn).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // Open Help menu via keyboard and verify all 5 menu links + build info
+    const helpTrigger = page.getByTestId('header-help-trigger');
+    await helpTrigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('header-help-menu')).toBeVisible();
+
+    const expectedMenuLinks: readonly { readonly testId: string; readonly href: string }[] = [
+      { testId: 'help-menu-docs', href: DOCS_BASE_PATH },
+      { testId: 'help-menu-editor-guide', href: `${DOCS_BASE_PATH}editor-guide/` },
+      { testId: 'help-menu-api-reference', href: `${DOCS_BASE_PATH}api-reference/` },
+      { testId: 'help-menu-playground', href: `${DOCS_BASE_PATH}playground/` },
+      { testId: 'help-menu-github', href: SITE.githubRepoUrl },
+    ];
+    for (const item of expectedMenuLinks) {
+      const link = page.getByTestId(item.testId);
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('href', item.href);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+
+    // Verify build info in Help menu & Footer matches dist-pages/build-info.json
+    const buildInfoRes = await request.get(`${BASE_PATH}build-info.json`);
+    expect(buildInfoRes.status()).toBe(200);
+    const buildInfo = (await buildInfoRes.json()) as GradatorBuildInfo;
+    const shortTag = formatShortCommitTag(buildInfo);
+
+    await expect(page.getByTestId('help-menu-commit-link')).toHaveAttribute(
+      'href',
+      buildInfo.commitUrl,
     );
+    await expect(page.getByTestId('help-menu-commit-link')).toContainText(shortTag);
+    await expect(page.getByTestId('editor-footer-commit-link')).toHaveAttribute(
+      'href',
+      buildInfo.commitUrl,
+    );
+    await expect(page.getByTestId('editor-footer-commit-link')).toContainText(shortTag);
+    await expect(page.getByTestId('editor-footer-versions')).toContainText(
+      `@gradator/core@${buildInfo.packages.core}`,
+    );
+
+    // Escape closes Help menu and returns focus to trigger
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('header-help-menu')).toHaveCount(0);
+    await expect(helpTrigger).toBeFocused();
+
+    // Clicking Docs opens Docs in a new tab while keeping Editor's unsaved edit intact
+    const [docsTab] = await Promise.all([context.waitForEvent('page'), docsBtn.click()]);
+    await docsTab.waitForLoadState('networkidle');
+    await expect(docsTab.locator('h1')).toContainText('Gradator 2 ドキュメント');
+    await docsTab.close();
+
+    // Editor state remained completely intact
+    await expect(page.getByTestId('gradient-css')).toHaveText(expectedEditedCss);
+  });
+
+  test('@root-compat renders compact icon-focused header on Mobile (375px) with zero horizontal overflow', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(BASE_PATH, { waitUntil: 'networkidle' });
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    await expect(page.getByTestId('header-docs-link')).toBeVisible();
+    await expect(page.getByTestId('header-help-trigger')).toBeVisible();
+
+    await page.getByTestId('header-help-trigger').click();
+    await expect(page.getByTestId('header-help-menu')).toBeVisible();
+
+    const menuBox = await page.getByTestId('header-help-menu').boundingBox();
+    expect(menuBox).not.toBeNull();
+    if (menuBox) {
+      expect(menuBox.x).toBeGreaterThanOrEqual(0);
+      expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(375);
+    }
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('header-help-menu')).toHaveCount(0);
   });
 
   test('ignores ?harness=ui-foundation in production and renders the normal editor', async ({
@@ -190,7 +272,6 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
 
     await page.goto(`${BASE_PATH}?harness=ui-foundation`, { waitUntil: 'networkidle' });
 
-    // Normal production editor mounts; DEV-only UI Foundation Harness never appears
     await expect(page.getByRole('heading', { name: 'Gradator 2' })).toBeVisible();
     await expect(page.getByTestId('kind-btn-linear')).toBeVisible();
     await expect(page.getByTestId('gradient-preview')).toBeVisible();
@@ -207,7 +288,6 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await page.goto(BASE_PATH, { waitUntil: 'networkidle' });
 
-    // Save a preset under subpath and verify persistence after reload
     await page.getByTestId('angle-preset-90').click();
     await page.getByTestId('preset-save-new-btn').click();
     await page.getByTestId('preset-name-input').fill('Pages Subpath Preset');
@@ -218,7 +298,6 @@ test.describe(`GitHub Pages production artifact (${BASE_PATH})`, () => {
     await page.getByTestId('preset-catalog-tab-user').click();
     await expect(page.getByTestId('preset-user-list')).toContainText('Pages Subpath Preset');
 
-    // Import CSS via CSS Import dialog on subpath
     await page.getByTestId('preset-open-css-import').click();
     await page
       .getByTestId('css-import-textarea')

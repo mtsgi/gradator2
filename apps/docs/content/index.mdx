@@ -10,11 +10,7 @@ description: Gradator 2 の公開ドキュメント。フレームワーク非�
     解析・シリアライズを提供する TypeScript
     ライブラリ群と、それらを直接利用するビジュアルエディタの公式ドキュメントです。
   </p>
-  <div class="g2-hero-meta">
-    <span class="g2-pill">@gradator/core@0.1.0</span>
-    <span class="g2-pill">@gradator/css@0.1.0</span>
-    <span class="g2-pill g2-pill--dev">開発版・npm 未公開</span>
-  </div>
+  <BuildInfoPills locale="ja" />
 </div>
 
 ## 対象範囲と現在ステータス [#overview]
@@ -23,7 +19,12 @@ Gradator 2 は次の 3 つの構成要素から成り立っています。
 
 - **`@gradator/core`（v0.1.0）**: Vue や DOM に依存しない純粋 TypeScript の Gradient データモデル、7 種の非破壊編集操作、正規化・バリデーション API（runtime dependency 0）。
 - **`@gradator/css`（v0.1.0）**: `@gradator/core` のモデルと CSS Gradient 文字列（全 6 種および CSS 宣言）を相互変換する自前 Tokenizer / Parser・Serializer。
-- **Gradator 2 ビジュアルエディタ（`apps/web`）**: `linear` / `radial` / `conic` および各 `repeating-*` に対応した Interactive Canvas、プリセット管理、JSON Import/Export、CSS インポート UI を備えた静的 Web アプリ（[エディタを開く](https://mtsgi.github.io/gradator2/)）。
+- **Gradator 2 ビジュアルエディタ（`apps/web`）**: `linear` / `radial` / `conic` および各 `repeating-*` に対応した Interactive Canvas、プリセット管理、JSON Import/Export、CSS インポート UI を備えた静的 Web アプリ。
+
+<EditorLink
+  label="Gradator 2 ビジュアルエディタを開く"
+  description="ブラウザ上で CSS グラデーションを対話的に作成・編集"
+/>
 
 :::note
 現在 `@gradator/core` と `@gradator/css` は **v0.1.0 の開発版（npm レジストリ未公開）** です。導入手順はリポジトリの npm Workspaces を前提として記載しています。npm 公開準備は Issue #21 で予定しています。詳細は [Compatibility](/compatibility) を参照してください。

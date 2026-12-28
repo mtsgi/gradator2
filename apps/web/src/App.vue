@@ -18,6 +18,7 @@ import { ConfigProvider } from 'reka-ui';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
 import ConicCanvasGuide from './components/editor/ConicCanvasGuide.vue';
 import CssOutputPanel, { type CssOutputMode } from './components/editor/CssOutputPanel.vue';
+import EditorFooter from './components/editor/EditorFooter.vue';
 import EditorHeader from './components/editor/EditorHeader.vue';
 import EditorToolbar from './components/editor/EditorToolbar.vue';
 import GradientCanvas from './components/editor/GradientCanvas.vue';
@@ -1369,6 +1370,8 @@ async function handleConfirmRecovery(): Promise<void> {
           />
         </aside>
       </main>
+
+      <EditorFooter />
 
       <UiDialog
         :open="kindSwitchPrompt !== null"

@@ -1,0 +1,68 @@
+---
+import { resolveSiteConfig } from '../../../scripts/lib/site-config.ts';
+
+interface Props {
+  locale?: 'ja' | 'en';
+}
+
+const { locale = 'ja' } = Astro.props;
+const site = resolveSiteConfig({ mode: 'docs', env: process.env });
+const rootBase = site.basePath;
+const docsBase = site.docsBasePath;
+---
+
+{
+  locale === 'en' ? (
+    <ul>
+      <li>
+        Project root guide index: <code>{rootBase}llms.txt</code> (project overview and links to the
+        authoritative AI files under <code>{docsBase}</code> — full text and JSON API are not
+        duplicated at root)
+      </li>
+      <li>
+        Authoritative Docs corpus: <code>{docsBase}llms.txt</code> and{' '}
+        <code>{docsBase}llms-full.txt</code>
+      </li>
+      <li>
+        Per-page raw Markdown mirrors: <code>{docsBase}&lt;route&gt;.md</code> and{' '}
+        <code>{docsBase}&lt;route&gt;.mdx</code>
+      </li>
+      <li>
+        Static JSON API &amp; OpenAPI 3.1: <code>{docsBase}api/docs/pages.json</code>,{' '}
+        <code>{docsBase}api/docs/pages/&#123;route&#125;.json</code>,{' '}
+        <code>{docsBase}api/docs/navigation.json</code>, and <code>{docsBase}openapi.json</code>
+      </li>
+      <li>
+        Discovery manifests (including hidden directory): <code>{docsBase}agent-readability.json</code>,{' '}
+        <code>{docsBase}skill.md</code>, <code>{docsBase}.well-known/agent-skills/index.json</code>,{' '}
+        <code>{docsBase}.well-known/api-catalog</code>, <code>{docsBase}.well-known/ai-catalog.json</code>,
+        and <code>{docsBase}.well-known/ard.json</code>
+      </li>
+    </ul>
+  ) : (
+    <ul>
+      <li>
+        プロジェクトルート案内用: <code>{rootBase}llms.txt</code>（プロジェクト概要と{' '}
+        <code>{docsBase}</code> 配下の正本 AI 成果物へのリンクのみを掲載し、全文や JSON API は複製しません）
+      </li>
+      <li>
+        Docs 配下正本: <code>{docsBase}llms.txt</code> / <code>{docsBase}llms-full.txt</code>
+      </li>
+      <li>
+        各ページの生 Markdown ミラー: <code>{docsBase}&lt;route&gt;.md</code>・
+        <code>{docsBase}&lt;route&gt;.mdx</code>
+      </li>
+      <li>
+        静的 JSON API &amp; OpenAPI 3.1: <code>{docsBase}api/docs/pages.json</code>,{' '}
+        <code>{docsBase}api/docs/pages/&#123;route&#125;.json</code>,{' '}
+        <code>{docsBase}api/docs/navigation.json</code> および <code>{docsBase}openapi.json</code>
+      </li>
+      <li>
+        発見用メタデータ（隠しディレクトリ含む）: <code>{docsBase}agent-readability.json</code>,{' '}
+        <code>{docsBase}skill.md</code>, <code>{docsBase}.well-known/agent-skills/index.json</code>,{' '}
+        <code>{docsBase}.well-known/api-catalog</code>, <code>{docsBase}.well-known/ai-catalog.json</code>,{' '}
+        <code>{docsBase}.well-known/ard.json</code>
+      </li>
+    </ul>
+  )
+}

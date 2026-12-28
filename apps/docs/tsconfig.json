@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.json",
   "include": [
     "blume.config.ts",
+    "components.ts",
     "vite.config.ts",
     "content/**/*.ts",
     "islands/**/*.vue",

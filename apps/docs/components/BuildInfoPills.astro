@@ -1,0 +1,31 @@
+---
+import { formatShortCommitTag } from '../../../scripts/lib/build-info-types.ts';
+import { resolveBuildInfo } from '../../../scripts/lib/build-info.ts';
+import { resolveSiteConfig } from '../../../scripts/lib/site-config.ts';
+
+interface Props {
+  locale?: 'ja' | 'en';
+}
+
+const { locale = 'ja' } = Astro.props;
+const site = resolveSiteConfig({ mode: 'docs', env: process.env });
+const buildInfo = resolveBuildInfo({ site, env: process.env });
+const shortTag = formatShortCommitTag(buildInfo);
+const devLabel =
+  locale === 'en' ? 'Development preview · Not published on npm' : '開発版・npm 未公開';
+---
+
+<div class="g2-hero-meta" data-testid="docs-build-info-pills">
+  <span class="g2-pill">@gradator/core@{buildInfo.packages.core}</span>
+  <span class="g2-pill">@gradator/css@{buildInfo.packages.css}</span>
+  <a
+    class="g2-pill g2-pill--link"
+    href={buildInfo.commitUrl}
+    target="_blank"
+    rel="noopener noreferrer"
+    data-testid="docs-hero-commit-link"
+  >
+    commit {shortTag}
+  </a>
+  <span class="g2-pill g2-pill--dev">{devLabel}</span>
+</div>

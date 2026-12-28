@@ -70,13 +70,10 @@ Gradator 2 は **CSS Images / CSS Color / CSS Values の全仕様を網羅する
 
 ## AI 向け静的配信とホスト境界 [#ai-static-delivery]
 
-このドキュメントサイトは静的ビルド（Blume `output: static`）で以下の AI 向けファイルを生成します。
+このドキュメントサイトは静的ビルド（Blume `output: static`）で以下の AI 向けファイルを生成します。正本はすべて Docs 配下に維持し、プロジェクトルートには概要と正本へのリンクのみを記載した案内用 `llms.txt` を自動生成します。
 
-- `/gradator2/docs/llms.txt` / `/gradator2/docs/llms-full.txt`
-- 各ページの生 Markdown ミラー（`/<route>.md`・`/<route>.mdx`）
-- 静的 JSON API（`/api/docs/pages.json`, `/api/docs/pages/{route}.json`, `/api/docs/navigation.json`）および `/openapi.json`
-- 発見用メタデータ（`/agent-readability.json`, `/skill.md`, `/.well-known/agent-skills/index.json`, `/.well-known/api-catalog`, `/.well-known/ai-catalog.json`, `/.well-known/ard.json`）
+<DocsAiPaths locale="ja" />
 
 :::note
-**サーバー実行環境が必要な機能は対象外です**。ホスト型 MCP サーバー、Ask AI チャットアシスタント、動的検索エンドポイント（`/api/docs/search`）は提供しません。また、GitHub Pages のようなカスタム `_headers` 非対応ホストでは HTTP Content Negotiation（`Accept: text/markdown`）は機能しないため、エージェントは直接 `.md` URL または `llms.txt` / 静的 JSON API を参照してください。
+**サーバー実行環境が必要な機能は対象外です**。ホスト型 MCP サーバー、Ask AI チャットアシスタント、動的検索エンドポイント（`/api/docs/search`）は提供しません。また、GitHub Pages のようなカスタム `_headers` 非対応ホストでは HTTP Content Negotiation（`Accept: text/markdown`）は機能しないため、エージェントは直接 `.md` URL または `llms.txt` / 静的 JSON API を参照してください。さらにプロジェクトサイト構成では `.well-known/*` はドメイン直下（`/.well-known/`）ではなく Docs サブパス配下に配置されます。
 :::

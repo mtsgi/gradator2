@@ -1,22 +1,11 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveSiteConfig } from '../../../scripts/lib/site-config.ts';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DOCS_DIR = path.resolve(SCRIPT_DIR, '..');
 const DIST_DIR = path.join(DOCS_DIR, 'dist');
-
-const DEFAULT_SITE = 'https://mtsgi.github.io';
-const DEFAULT_BASE = '/gradator2/docs';
-
-function normalizeBaseWithoutTrailing(raw: string | undefined): string {
-  const value = (raw ?? DEFAULT_BASE).trim();
-  if (!value || value === '/') {
-    return '';
-  }
-  const withLeading = value.startsWith('/') ? value : `/${value}`;
-  return withLeading.endsWith('/') ? withLeading.slice(0, -1) : withLeading;
-}
 
 const EXPECTED_ROUTE_SLUGS: readonly string[] = [
   '',
@@ -97,10 +86,10 @@ function main(): void {
     );
   }
 
-  const site = (process.env.GRADATOR_DOCS_SITE?.trim() || DEFAULT_SITE).replace(/\/+$/, '');
-  const baseNoTrailing = normalizeBaseWithoutTrailing(process.env.GRADATOR_DOCS_BASE);
-  const basePrefix = baseNoTrailing === '' ? '/' : `${baseNoTrailing}/`;
-  const expectedBaseUrl = `${site}${baseNoTrailing}`;
+  const siteConfig = resolveSiteConfig({ mode: 'docs', env: process.env });
+  const baseNoTrailing = siteConfig.docsBaseNoTrailing;
+  const basePrefix = siteConfig.docsBasePath;
+  const expectedBaseUrl = siteConfig.docsUrlNoTrailing;
 
   // 1. Verify 1:1 Japanese and English HTML + .md mirrors for every expected route
   for (const slug of EXPECTED_ROUTE_SLUGS) {
