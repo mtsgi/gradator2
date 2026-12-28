@@ -36,10 +36,14 @@ jobs:
       docs_url: ${{ steps.resolve.outputs.docs_url }}
       master_sha: ${{ steps.resolve.outputs.master_sha }}
     steps:
-      - name: Checkout trusted workflow ref (full history for ancestry & tag verification)
+      - name: Checkout workflow ref (full history for ancestry & tag verification)
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Ensure trusted origin/master ref is fetched for PR pinnedSha ancestry checks
+        if: github.ref != 'refs/heads/master'
+        run: git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
 
       - name: Setup Node.js 26 LTS
         uses: actions/setup-node@v7
@@ -71,6 +75,7 @@ jobs:
     outputs:
       verified_sha: ${{ steps.artifact_meta.outputs.verified_sha }}
       verified_dirty: ${{ steps.artifact_meta.outputs.verified_dirty }}
+      verified_publish_mode: ${{ steps.artifact_meta.outputs.verified_publish_mode }}
       build_info_sha256: ${{ steps.artifact_meta.outputs.build_info_sha256 }}
       artifact_id: ${{ steps.upload_pages.outputs.artifact_id }}
     steps:
@@ -158,6 +163,7 @@ jobs:
         run: node scripts/ci/record-artifact-meta.ts
         env:
           EXPECTED_COMMIT_SHA: ${{ needs.plan.outputs.target_sha }}
+          EXPECTED_PUBLISH_MODE: ${{ needs.plan.outputs.publish_mode }}
           GRADATOR_REQUIRE_CLEAN_WORKTREE: ${{ needs.plan.outputs.require_clean_worktree }}
 
       - name: Upload verified integrated Pages artifact (no rebuild in deploy job)
@@ -183,10 +189,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     concurrency:
-      group: pages-deploy
+      # Retain legacy group name "pages" so pre-#20 runs serialize safely during migration,
+      # and use queue: max so older delayed CI runs cannot evict a newer pending deploy.
+      group: pages
       cancel-in-progress: false
       queue: max
     environment:
@@ -205,17 +214,32 @@ jobs:
         with:
           node-version-file: 'live-master/.node-version'
 
-      - name: Run pre-deploy freshness, policy, and provenance gate
+      - name: Download uploaded Pages artifact for provenance verification (no rebuild)
+        uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/verify-pages-artifact
+          digest-mismatch: error
+
+      - name: Run pre-deploy freshness, policy, and artifact provenance gate
         id: pre_deploy_gate
         run: node live-master/scripts/ci/check-pre-deploy-gate.ts
         env:
           LIVE_MASTER_DIR: live-master
+          ARTIFACT_DIR: ${{ runner.temp }}/verify-pages-artifact
+          PAGES_ARTIFACT_NAME: github-pages
+          GITHUB_TOKEN: ${{ github.token }}
           PLANNED_PUBLISH_MODE: ${{ needs.plan.outputs.publish_mode }}
           PLANNED_TARGET_SHA: ${{ needs.plan.outputs.target_sha }}
           VERIFIED_SHA: ${{ needs.ci.outputs.verified_sha }}
           VERIFIED_DIRTY: ${{ needs.ci.outputs.verified_dirty }}
+          VERIFIED_PUBLISH_MODE: ${{ needs.ci.outputs.verified_publish_mode }}
           ARTIFACT_ID: ${{ needs.ci.outputs.artifact_id }}
           BUILD_INFO_SHA256: ${{ needs.ci.outputs.build_info_sha256 }}
+
+      - name: Clean up temporary artifact verification directory
+        if: always()
+        run: rm -rf "${{ runner.temp }}/verify-pages-artifact"
 
       - name: Deploy verified Pages artifact
         id: deployment
@@ -228,5 +252,7 @@ jobs:
         env:
           DEPLOYED_PAGE_URL: ${{ steps.deployment.outputs.page_url }}
           EXPECTED_COMMIT_SHA: ${{ needs.plan.outputs.target_sha }}
+          EXPECTED_BUILD_INFO_SHA256: ${{ needs.ci.outputs.build_info_sha256 }}
+          EXPECTED_PUBLISH_MODE: ${{ needs.plan.outputs.publish_mode }}
           SMOKE_MAX_ATTEMPTS: '12'
           SMOKE_RETRY_DELAY_MS: '10000'

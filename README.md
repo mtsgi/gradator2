@@ -114,7 +114,7 @@ Gradator 2 はビジュアルエディタ（`apps/web`）と公開ドキュメ�
 - **単一検証済み artifact のデプロイ**: [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) で `npm run check` / `npm test` / `npm run build` / `npm run verify:docs` / `npm run test:e2e` / 独立 Docs E2E / ルート `/` 互換検証 / `npm run build:pages`（Core・CSS を 1 回のみビルドして共有）/ `npm run test:pages` を通過した **同一の `dist-pages/` artifact** を、再ビルドせず `actions/upload-pages-artifact@v5`（`include-hidden-files: true`）→ `actions/deploy-pages@v5` で公開します。PR や検証失敗時は公開せず既存の公開サイトを維持します。
 - **永続 Auto / Pinned モードと手動デプロイ**:
   - `master` 上の [`.github/pages-publish.json`](./.github/pages-publish.json) で `auto`（`master` 更新時に自動公開）と `pinned`（指定コミット SHA 固定・`master` 更新時は通常 CI のみ継続）を永続管理します。
-  - `workflow_dispatch`（`master` 限定）で信頼済み `master` 履歴に属するコミット SHA / タグを指定してフル検証・公開できます。全デプロイ経路で `concurrency`（`group: pages-deploy`, `cancel-in-progress: false`, `queue: max`）と公開直前ゲートを適用し、公開後は本番 URL に対する軽量 HTTP スモークテスト（上限付きリトライ・自動ロールバックなし）を実行します。
+  - `workflow_dispatch`（`master` 限定）で信頼済み `master` 履歴に属するコミット SHA / タグを指定してフル検証・公開できます。全デプロイ経路および旧ワークフロー互換の `concurrency`（`group: pages`, `cancel-in-progress: false`, `queue: max`）と公開直前ゲート（実 artifact ID・`build-info.json` SHA-256・厳格 `VERIFIED_DIRTY`・最新 `origin/master` 照合）を適用し、公開後は本番 URL に対する軽量 HTTP スモークテスト（SHA・ダイジェスト・公開モード照合／上限付きリトライ・自動ロールバックなし）を実行します。
 - **対応する過去バージョンの範囲**: Issue #20 の統合契約マーカー（[`scripts/lib/pages-contract.json`](./scripts/lib/pages-contract.json) v1）を持つ **#20 導入以降の `master` コミット** のみを対象とします。#20 導入前の旧版や `master` 履歴外の ref は、Editor のみ誤公開や別コミット混在を防ぐため明示エラーで拒否します。
 
 URL 環境変数（`GRADATOR_SITE_ORIGIN` / `GRADATOR_BASE_PATH`・独自ドメイン移行対応）、Auto / Pinned 操作手順、手動ロールバック・TOCTOU 制約と復旧手順、公開後チェックリストの詳細は [`docs/deployment.md`](./docs/deployment.md) を参照してください。

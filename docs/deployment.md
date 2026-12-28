@@ -80,17 +80,18 @@ URL 導出ロジックは [`scripts/lib/site-config.ts`](../scripts/lib/site-con
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) は、検証済み単一 artifact の再利用と最小権限を両立する 3 ジョブ構成です。
 
-| Job                                                         | 実行条件                                                                                                     | 付与権限（最小権限）                                | 主な処理                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `plan` (`Resolve Target & Policy`)                          | 全トリガー（`pull_request` / `push` / `workflow_dispatch`）                                                  | `contents: read`, `pages: read`                     | `master` でのみ `actions/configure-pages@v6` から実 `origin`・`base_path` を取得。[`scripts/ci/resolve-deploy-plan.ts`](../scripts/ci/resolve-deploy-plan.ts) で `.github/pages-publish.json` 検証、ref 解決（SHA / タグのみ）、`master` 履歴到達確認、#20 互換確認を実行                                                                                                                                                                                                                                                                                                                       |
-| `ci` (`Validate, Build & Stage Pages Artifact`)             | `needs: plan`                                                                                                | `contents: read`                                    | 解決済み `target_sha` をチェックアウト → `npm ci`（npm キャッシュ活用）→ `npm run check` → `npm test` → `npm run build` → `npm run verify:docs` → `npm run test:e2e` → 独立 Docs E2E → ルート `/` 互換ビルド＋代表 E2E → **本番設定で最終統合 `dist-pages/` をビルド（Core/CSS は 1 回のみビルドして Editor/Docs で共有）** → `npm run test:pages` → 出所記録（[`scripts/ci/record-artifact-meta.ts`](../scripts/ci/record-artifact-meta.ts)）→ 公開可能実行のみ **検証済み同一 `dist-pages/` を再ビルドせず `actions/upload-pages-artifact@v5`（`include-hidden-files: true`）でアップロード** |
-| `deploy-pages` (`Deploy Verified Artifact to GitHub Pages`) | `needs: [plan, ci]` かつ `should_publish == 'true'` かつ `refs/heads/master` の `push` / `workflow_dispatch` | `contents: read`, `pages: write`, `id-token: write` | `concurrency: { group: pages-deploy, cancel-in-progress: false, queue: max }` と `environment: github-pages` 配下で実行。最新 `origin/master` を取得し [`scripts/ci/check-pre-deploy-gate.ts`](../scripts/ci/check-pre-deploy-gate.ts) で公開直前ゲートを検証 → `actions/deploy-pages@v5` で **検証済み同一 artifact をそのまま公開** → [`scripts/smoke-test-live-pages.ts`](../scripts/smoke-test-live-pages.ts) で本番実 URL スモークテスト                                                                                                                                                   |
+| Job                                                         | 実行条件                                                                                                     | 付与権限（最小権限）                                                 | 主な処理                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `plan` (`Resolve Target & Policy`)                          | 全トリガー（`pull_request` / `push` / `workflow_dispatch`）                                                  | `contents: read`, `pages: read`                                      | `master` でのみ `actions/configure-pages@v6` から実 `origin`・`base_path` を取得。PR 時は信頼済み `origin/master` を明示 fetch し、[`scripts/ci/resolve-deploy-plan.ts`](../scripts/ci/resolve-deploy-plan.ts) で提案 `.github/pages-publish.json` のスキーマ検証・`pinnedSha` の `origin/master` 到達確認・#20 互換確認を実行（未マージ PR コミットの固定を拒否）                                                                                                                                                                                                                                                                                                                               |
+| `ci` (`Validate, Build & Stage Pages Artifact`)             | `needs: plan`                                                                                                | `contents: read`                                                     | 解決済み `target_sha` をチェックアウト → `npm ci`（npm キャッシュ活用）→ `npm run check` → `npm test` → `npm run build` → `npm run verify:docs` → `npm run test:e2e` → 独立 Docs E2E → ルート `/` 互換ビルド＋代表 E2E → **本番設定で最終統合 `dist-pages/` をビルド（Core/CSS は 1 回のみビルドして Editor/Docs で共有）** → `npm run test:pages` → 出所記録（[`scripts/ci/record-artifact-meta.ts`](../scripts/ci/record-artifact-meta.ts) で `verified_sha` / `verified_dirty` / `verified_publish_mode` / `build_info_sha256` を記録）→ 公開可能実行のみ **検証済み同一 `dist-pages/` を再ビルドせず `actions/upload-pages-artifact@v5`（`include-hidden-files: true`）でアップロード**      |
+| `deploy-pages` (`Deploy Verified Artifact to GitHub Pages`) | `needs: [plan, ci]` かつ `should_publish == 'true'` かつ `refs/heads/master` の `push` / `workflow_dispatch` | `actions: read`, `contents: read`, `pages: write`, `id-token: write` | 旧ワークフローと互換な `concurrency: { group: pages, cancel-in-progress: false, queue: max }` と `environment: github-pages` 配下で実行。最新 `origin/master` を取得し、`actions/download-artifact@v8`（`digest-mismatch: error`・再ビルドなし）で実アップロード済み `github-pages` artifact を一時展開 → [`scripts/ci/check-pre-deploy-gate.ts`](../scripts/ci/check-pre-deploy-gate.ts) で実 artifact ID・`artifact.tar` 内 `build-info.json` の SHA-256・`VERIFIED_DIRTY === "false"`・最新ポリシー整合を検証 → `actions/deploy-pages@v5` で **検証済み同一 artifact をそのまま公開** → [`scripts/smoke-test-live-pages.ts`](../scripts/smoke-test-live-pages.ts) で本番実 URL スモークテスト |
 
 ### ビルド情報の正確性とクリーンワークツリー保証
 
 - `build-info.json` には `commitSha`（40 桁完全 SHA）・`shortSha`・`commitUrl`・`dirty`・`builtAt`・`packages`・`releaseStatus: "development"`・`npmPublished: false`・`publishMode`・`targetRef`・`site` を出力し、Editor（ヘッダーのヘルプメニュー＆下部フッター）および Docs（バナー・トップヒーロー・フッター）へ同一の情報を埋め込みます。
 - ローカル開発で未コミット変更がある場合は `dirty: true`（UI では `<shortSha>-dirty`）として明示識別します。`.gitignore` 済みのビルド生成物（`dist/` / `dist-pages/` / `.blume/` 等）の存在は `dirty` と区別されます。
 - CI の公開可能実行では `GRADATOR_REQUIRE_CLEAN_WORKTREE=1` を有効化し、チェックアウト SHA と `HEAD` の一致およびビルド前後の `dirty === false` を検証して、未コミット変更を含む成果物の公開を拒否します。
+- さらに公開直前ゲートでは `VERIFIED_DIRTY` が厳密に文字列 `"false"` の場合のみ許可し、欠損・空文字・`"true"`・不正値はすべて拒否します。
 
 ---
 
@@ -113,15 +114,16 @@ URL 導出ロジックは [`scripts/lib/site-config.ts`](../scripts/lib/site-con
   - `master` への `push` ごとに全検証を実行し、成功した同一 artifact を自動公開します。
   - `auto` 中に過去のコミット SHA / タグを `workflow_dispatch` で指定すると、次回の `master` push で意図せず上書きされるドリフトを防ぐため **明示エラーで拒否** します。過去版を持続的に公開する場合は先に `pinned` へ切り替えてください。
 - **`pinned`**:
-  - `pinnedSha`（40 桁小文字 hex・`master` 履歴上・#20 互換必須）に指定されたコミットのみを公開許可します。
+  - `pinnedSha`（40 桁小文字 hex・信頼済み `origin/master` 履歴上・#20 互換必須）に指定されたコミットのみを公開許可します。
   - 固定中も `master` への通常 `push` では通常 CI（フォーマット・Lint・Unit・Build・Docs・E2E・統合 Pages 検証＋`pinnedSha` 妥当性確認）が継続しますが、**新しい `master` は自動公開されません**。
+  - PR で `.github/pages-publish.json` を `pinned` へ変更した場合、PR 上の提案設定を検証しつつ、`pinnedSha` の到達性は **PR の `HEAD` ではなく信頼済み `origin/master` のみ** を基準に判定します。未マージ PR のコミットを固定対象に指定した場合は PR 時点で必ず拒否され、マージ方式（Merge Commit / Squash Merge）にも依存しません。
 
 ### 操作手順
 
 #### 1. 特定コミットへ固定して公開する（Pin / ロールバック）
 
 1. 固定したいコミット SHA（40 桁、#20 以降の `master` 履歴）を確認する。
-2. PR（または管理者のコミット）で `.github/pages-publish.json` を以下に更新して `master` へマージする（PR の CI で `pinnedSha` の到達性と #20 互換性が自動検証されます）。
+2. PR（または管理者のコミット）で `.github/pages-publish.json` を以下に更新して `master` へマージする（PR の CI で提案設定のスキーマ・`origin/master` からの `pinnedSha` 到達性・#20 互換性が自動検証されます）。
    ```json
    {
      "version": 1,
@@ -152,33 +154,64 @@ URL 導出ロジックは [`scripts/lib/site-config.ts`](../scripts/lib/site-con
 - **対応範囲**: Issue #20 の統合基盤導入コミット以降（[`scripts/lib/pages-contract.json`](../scripts/lib/pages-contract.json) に `"integratedPagesVersion": 1` と `build:pages` / `verify:pages` / `test:pages` / `verify:docs` / `test:docs` を備える `master` 履歴上のコミット）。
 - **明示拒否される対象**:
   - Issue #20 導入前の旧版（#19 / #25 等）：Editor のみ誤公開したり別コミットの Docs を混在させたりしないよう、ビルド前に明示エラーで拒否し現在の公開サイトを維持します（互換アダプターは設けていません）。
-  - `master` 履歴に到達しないコミット（fork・未マージ PR・任意ブランチ）。
+  - `origin/master` 履歴に到達しないコミット（fork・未マージ PR・任意ブランチ）。PR 内で自分の PR コミットを `pinnedSha` に指定する操作も拒否します。
   - ブランチ名（`master`, `refs/heads/...`, `origin/...`）や相対参照（`HEAD~1`, `master^`）などの不正 `target_ref`。
   - `master` 以外から起動された `workflow_dispatch`。
 
 ---
 
-## 並行制御・公開直前ゲート・構造的制約と復旧手順
+## 並行制御・公開直前ゲート・旧ワークフロー移行と復旧手順
 
-### `concurrency`（`queue: max`）と公開直前ゲート
+### `concurrency`（`group: pages` + `queue: max`）と公開直前ゲート（出所検証）
 
-- `deploy-pages` ジョブは全公開経路（`push` Auto / `workflow_dispatch` Auto / `workflow_dispatch` Pinned）で単一の並行グループ `pages-deploy` を共有し、GitHub Actions 公式仕様の **`cancel-in-progress: false` + `queue: max`**（最大 100 件まで待機キュー保持）を採用しています。
+- `deploy-pages` ジョブは全公開経路（`push` Auto / `workflow_dispatch` Auto / `workflow_dispatch` Pinned）で **旧デプロイワークフローと同一の並行グループ名 `pages`** を共有し、GitHub Actions 公式仕様の **`cancel-in-progress: false` + `queue: max`**（最大 100 件まで待機キュー保持）を採用しています。
 - 従来の `queue: single`（待機枠 1 件）では、古いコミットの CI が最新コミットより遅れて完了した場合に待機中の最新デプロイが古いジョブで置き換えられて消失する問題がありましたが、`queue: max` により最新デプロイジョブの消失を防ぎます。
-- 各ジョブは `actions/deploy-pages@v5` 実行直前に最新 `origin/master` をチェックアウトし、計画時のモード・対象 SHA・検証済み `build-info.json`（SHA / `dirty: false` / SHA-256 ダイジェスト）・`artifact_id` と最新 `origin/master` の `.github/pages-publish.json` および `HEAD` を照合します。
-  - `push`（Auto）の古いジョブが新しい `master` コミットや `pinned` 切替に追い越されていた場合は、デプロイせず警告・Job Summary を残して安全にスキップします。
-  - `workflow_dispatch` 実行中にポリシーが変更されていた場合は、明示的に失敗（exit 1）して未公開を通知します。
+- 各ジョブは `actions/deploy-pages@v5` 実行直前に最新 `origin/master` をチェックアウトし、さらに `actions/download-artifact@v8`（`digest-mismatch: error`・再ビルドなし）で実アップロード済み `github-pages` artifact を一時領域へ展開して以下をすべて照合します（[`scripts/ci/check-pre-deploy-gate.ts`](../scripts/ci/check-pre-deploy-gate.ts) / [`scripts/lib/artifact-provenance.ts`](../scripts/lib/artifact-provenance.ts)）:
+  1. GitHub Actions API（`GET /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts?name=github-pages`）で取得した、実際に公開されるアクティブな `github-pages` artifact が 1 件のみであり、その **実 artifact ID** が `ci` ジョブの `upload-pages-artifact` が記録した `artifact_id` と厳密一致すること。
+  2. ダウンロードした実 `artifact.tar` に必須ファイル（`index.html`, `404.html`, `build-info.json`, `llms.txt`, `docs/index.html`, `docs/llms.txt`, `docs/.well-known/agent-skills/index.json`）が含まれ、中の生バイト列から再計算した `build-info.json` の **SHA-256 ダイジェスト** が `ci` ジョブ記録値と完全一致すること。
+  3. `VERIFIED_DIRTY` が厳密に `"false"` であり、実 `artifact.tar` 内 `build-info.json` も `dirty === false`・`commitSha === targetSha`・`publishMode === plannedPublishMode`・`npmPublished === false` を満たすこと。
+  4. 最新 `origin/master` の `.github/pages-publish.json` および `HEAD` と、計画時の公開モード・対象 SHA が矛盾していないこと。
+- 上記の検証に失敗した場合（artifact ID 不一致、ダイジェスト不一致、`VERIFIED_DIRTY` 欠損/不正値、必須ファイル欠落等）は **明示失敗（exit 1）として公開を中止** し、既存公開サイトを維持します。
+- `push`（Auto）の古いジョブが新しい `master` コミットや `pinned` 切替に追い越されていた場合は、デプロイせず警告・Job Summary を残して安全にスキップします。`workflow_dispatch` 実行中にポリシーが変更されていた場合は、明示失敗（exit 1）で未公開を通知します。
+
+### 旧デプロイワークフロー（#20 導入前）からの安全な移行と再実行リスク対策
+
+Issue #20 導入前の `.github/workflows/ci.yml` は `master` の `push` 時に `concurrency: { group: pages, cancel-in-progress: false }` で Editor 単体を GitHub Pages へデプロイしていました。移行に伴う並行競合と過去 Run 再実行リスクへの対策・制約は以下のとおりです。
+
+1. **移行時（PR マージ直前・直後）の並行保護**:
+   - 新ワークフローも同一の `concurrency.group: pages` を引き継ぐため、万一マージ直前に起動した旧ワークフローの `deploy` ジョブが実行中であっても、新ワークフローの `deploy-pages` と同時デプロイにはならず直列化されます。
+   - **移行前チェック**: #20 の PR を `master` へマージする前に、GitHub Actions の `CI` ワークフローで `master` 上の進行中・待機中 Run が存在しないことを確認してください。
+2. **構造的制約: 過去の旧ワークフロー Run の再実行（`Re-run jobs`）による Auto / Pinned 迂回リスク**:
+   - GitHub Actions の仕様上、#20 導入前のコミットで実行された過去のワークフロー Run に対して画面や API から **`Re-run all jobs` / `Re-run failed jobs`** を実行すると、その **過去コミット時点の旧 `.github/workflows/ci.yml`** がそのまま再実行されます。
+   - 旧ワークフローは `.github/pages-publish.json` を参照せず、Editor 単体の旧成果物を `github-pages` environment へデプロイするため、**新ワークフロー側の YAML 記述だけでは旧 Run の再実行による Auto / Pinned 制御の迂回を完全にブロックすることはできません**。
+3. **運用ルール（旧実行の再実行禁止）**:
+   - #20 導入前の過去の Actions Run に対して **`Re-run` を実行しないでください**。
+   - 過去版の再確認や一時的な切り戻しが必要な場合は、必ず最新 `master` の `Actions` → `CI` → `Run workflow`（`workflow_dispatch`）と `.github/pages-publish.json` を使用してください（#20 未満の旧版は自動拒否されます）。
+4. **誤って旧 Run を再実行してしまった場合の復旧手順**:
+   - 進行中であれば該当の旧 Run を即座に **Cancel workflow** してください。
+   - すでに公開が上書きされてしまった場合は、現在 `master` の `.github/pages-publish.json` のモードに応じて以下を実行してください:
+     - `auto` モード時: **Actions** → **CI** → **Run workflow**（`Branch: master`, `target_ref` 空欄）を実行して最新 `master` の統合成果物を再検証・再公開する。
+     - `pinned` モード時: **Actions** → **CI** → **Run workflow**（`Branch: master`, `target_ref` 空欄）を実行して `pinnedSha` の統合成果物を再検証・再公開する。
+5. **追加の GitHub 設定（任意・オーナー判断が必要）**:
+   - GitHub の **Settings** → **Environments** → **`github-pages`** で **Required reviewers** を有効化すると、誤って起動された旧 Run の再実行を含め、`github-pages` へのすべてのデプロイに管理者承認が必須になります。
+   - ただし、Required reviewers を有効化すると **`auto` モードの通常 `master` push 時も毎回手動承認が必要になり完全自動公開が止まる** トレードオフがあります。本 PR では GitHub Environment 設定を自動変更していないため、導入可否はオーナー承認のうえで判断してください。
 
 ### 構造的制約（TOCTOU 窓）と復旧手順
 
 - GitHub Pages のデプロイ API には compare-and-swap がないため、**公開直前ゲートの完了から `actions/deploy-pages@v5` の反映完了までの数秒〜数十秒の間** に `master` の `.github/pages-publish.json` が更新された場合、完全なハードウェア原子性は保証できません。
-- 仮にこの微小な窓で意図しない版が反映された場合は、対象 SHA（または最新 `master`）が `build-info.json` に記録されるため、以下の手順で即座に復旧できます。
+- 仮にこの微小な窓で意図しない版が反映された場合は、対象 SHA・公開モード・ビルド日時が `build-info.json` に記録されるため、以下の手順で即座に復旧できます。
   1. `auto` モードで最新 `master` へ揃えたい場合：**Actions** → **CI** → **Run workflow**（`master`, `target_ref` 空欄）を実行。
   2. 特定の安定版へ戻したい場合：`.github/pages-publish.json` を `mode: "pinned"`・安定版 SHA に更新して `master` へマージし、**Run workflow** を実行。
 
-### 公開後スモークテスト失敗時の扱い（自動ロールバックなし）
+### 公開後スモークテスト（SHA・ダイジェスト・公開モード照合 / 自動ロールバックなし）
 
 - `actions/deploy-pages@v5` 成功後に [`scripts/smoke-test-live-pages.ts`](../scripts/smoke-test-live-pages.ts) が本番実 URL に対して軽量 HTTP スモークテストを実行します。
-- GitHub Pages CDN の反映遅延は `build-info.json` の `commitSha` 一致まで上限付きリトライ（既定: 最大 12 回 × 10 秒）で待機し、遅延と異常を区別します。
+- GitHub Pages CDN の反映遅延は、`build-info.json` について以下の **すべて** が期待値と一致するまで上限付きリトライ（既定: 最大 12 回 × 10 秒）で待機し、遅延と異常を区別します:
+  - `commitSha` === 今回の公開対象 SHA
+  - `dirty === false`
+  - `publishMode` === 今回の公開モード（`auto` / `pinned`）
+  - 取得した `build-info.json` 生バイト列の **SHA-256 ダイジェスト** === `ci` ジョブが記録した `build_info_sha256`
+- コミット SHA に加えて `build-info.json` の SHA-256 ダイジェストと `publishMode` まで照合することで、**同一 SHA の再ビルド** や **Auto / Pinned 切替時の同一 SHA 再公開** でも古い CDN キャッシュと新成果物を厳密に区別できます。
 - スモークテストが失敗した場合、**サイト自体はすでに公開済み** であることを Job Summary とエラーログへ明示通知し、**自動ロールバックは行いません**。ログで失敗項目と `build-info.json` を確認のうえ、人間の判断で上記 Pin 手順または `git revert` により復旧してください。
 
 ---

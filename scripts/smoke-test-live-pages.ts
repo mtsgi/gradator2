@@ -1,12 +1,16 @@
 import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sha256Hex, SHA256_HEX_PATTERN } from './lib/artifact-provenance.ts';
 import { validateBuildInfo, type GradatorBuildInfo } from './lib/build-info-types.ts';
+import { isFullCommitSha, type PagesPublishMode } from './lib/publish-config.ts';
 import { resolveSiteConfig, type GradatorSiteConfig } from './lib/site-config.ts';
 
 export interface LiveSmokeTestOptions {
   readonly site: GradatorSiteConfig;
   readonly expectedSha: string;
+  readonly expectedBuildInfoSha256: string;
+  readonly expectedPublishMode: PagesPublishMode;
   readonly maxAttempts?: number;
   readonly retryDelayMs?: number;
   readonly requestTimeoutMs?: number;
@@ -25,7 +29,11 @@ export interface LiveSmokeCheckResult {
 export interface LiveSmokeTestReport {
   readonly ok: boolean;
   readonly expectedSha: string;
+  readonly expectedBuildInfoSha256: string;
+  readonly expectedPublishMode: PagesPublishMode;
   readonly observedSha: string | null;
+  readonly observedBuildInfoSha256: string | null;
+  readonly observedPublishMode: string | null;
   readonly propagationAttempts: number;
   readonly checks: readonly LiveSmokeCheckResult[];
 }
@@ -89,45 +97,68 @@ function extractEditorAssetUrls(html: string): readonly {
 
 /**
  * 公開済み GitHub Pages の実 URL に対して軽量 HTTP スモークテストを実行します（Q6）。
- * - 反映遅延には上限付きリトライで対応し、`build-info.json` の `commitSha` 一致を確認してから詳細検査します。
+ * - 反映遅延には上限付きリトライで対応し、`build-info.json` の `commitSha`・`publishMode`・
+ *   `dirty === false`・および生バイト列の SHA-256 ダイジェスト完全一致を確認してから詳細検査します。
+ *   これにより同一 SHA の再ビルドや Auto / Pinned 切替時も、今回の成果物反映を正確に判定できます。
  * - 失敗時は公開済みであることを区別して明示報告し、自動ロールバックは行いません。
  */
 export async function runLiveSmokeTest(
   options: LiveSmokeTestOptions,
 ): Promise<LiveSmokeTestReport> {
+  if (!isFullCommitSha(options.expectedSha)) {
+    throw new Error(`[smoke] Invalid expectedSha: "${options.expectedSha}"`);
+  }
+  if (!SHA256_HEX_PATTERN.test(options.expectedBuildInfoSha256)) {
+    throw new Error(
+      `[smoke] Invalid expectedBuildInfoSha256: "${options.expectedBuildInfoSha256}"`,
+    );
+  }
+
   const maxAttempts = options.maxAttempts ?? 12;
   const retryDelayMs = options.retryDelayMs ?? 10_000;
   const requestTimeoutMs = options.requestTimeoutMs ?? 15_000;
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleepImpl = options.sleepImpl ?? defaultSleep;
   const log = options.logger ?? ((line: string) => console.log(line));
-  const { site, expectedSha } = options;
+  const { site, expectedSha, expectedBuildInfoSha256, expectedPublishMode } = options;
 
   const checks: LiveSmokeCheckResult[] = [];
   const buildInfoBaseUrl = `${site.editorUrl}build-info.json`;
   let observedBuildInfo: GradatorBuildInfo | null = null;
   let observedSha: string | null = null;
+  let observedBuildInfoSha256: string | null = null;
+  let observedPublishMode: string | null = null;
   let propagationAttempts = 0;
 
-  // Phase 1: Bounded retry for GitHub Pages CDN propagation
+  // Phase 1: Bounded retry for GitHub Pages CDN propagation (SHA + digest + publishMode + clean)
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     propagationAttempts = attempt;
     const pollUrl = `${buildInfoBaseUrl}?smoke=${String(attempt)}&t=${String(Date.now())}`;
     try {
       const response = await fetchWithTimeout(pollUrl, requestTimeoutMs, fetchImpl);
       if (response.status === 200) {
-        const text = await response.text();
-        const parsed = validateBuildInfo(JSON.parse(text), buildInfoBaseUrl);
+        const rawBuffer = Buffer.from(await response.arrayBuffer());
+        const digest = sha256Hex(rawBuffer);
+        const parsed = validateBuildInfo(JSON.parse(rawBuffer.toString('utf8')), buildInfoBaseUrl);
         observedSha = parsed.commitSha;
-        if (parsed.commitSha === expectedSha && parsed.dirty === false) {
+        observedBuildInfoSha256 = digest;
+        observedPublishMode = parsed.publishMode;
+
+        const matchesSha = parsed.commitSha === expectedSha;
+        const matchesClean = parsed.dirty === false;
+        const matchesMode = parsed.publishMode === expectedPublishMode;
+        const matchesDigest = digest === expectedBuildInfoSha256;
+
+        if (matchesSha && matchesClean && matchesMode && matchesDigest) {
           observedBuildInfo = parsed;
           log(
-            `[smoke] Propagation confirmed on attempt ${String(attempt)}/${String(maxAttempts)}: commitSha=${parsed.commitSha}`,
+            `[smoke] Propagation confirmed on attempt ${String(attempt)}/${String(maxAttempts)}: commitSha=${parsed.commitSha}, mode=${parsed.publishMode}, sha256=${digest.slice(0, 12)}...`,
           );
           break;
         }
+
         log(
-          `[smoke] Attempt ${String(attempt)}/${String(maxAttempts)}: waiting for propagation (live=${parsed.commitSha}, dirty=${String(parsed.dirty)}, expected=${expectedSha})`,
+          `[smoke] Attempt ${String(attempt)}/${String(maxAttempts)}: waiting for propagation (liveSha=${parsed.commitSha}, liveMode=${parsed.publishMode}, liveDirty=${String(parsed.dirty)}, liveDigest=${digest.slice(0, 12)}...; expectedSha=${expectedSha}, expectedMode=${expectedPublishMode}, expectedDigest=${expectedBuildInfoSha256.slice(0, 12)}...)`,
         );
       } else {
         log(
@@ -148,25 +179,29 @@ export async function runLiveSmokeTest(
 
   if (!observedBuildInfo) {
     checks.push({
-      name: 'build-info.json propagation & SHA match',
+      name: 'build-info.json propagation (SHA, digest & publishMode)',
       url: buildInfoBaseUrl,
       ok: false,
-      detail: `Expected clean commitSha=${expectedSha} within ${String(maxAttempts)} attempts; last observed SHA=${observedSha ?? 'none'}.`,
+      detail: `Expected commitSha=${expectedSha}, mode=${expectedPublishMode}, sha256=${expectedBuildInfoSha256} (dirty=false) within ${String(maxAttempts)} attempts; last observed sha=${observedSha ?? 'none'}, mode=${observedPublishMode ?? 'none'}, sha256=${observedBuildInfoSha256 ?? 'none'}.`,
     });
     return {
       ok: false,
       expectedSha,
+      expectedBuildInfoSha256,
+      expectedPublishMode,
       observedSha,
+      observedBuildInfoSha256,
+      observedPublishMode,
       propagationAttempts,
       checks,
     };
   }
 
   checks.push({
-    name: 'build-info.json propagation & SHA match',
+    name: 'build-info.json propagation (SHA, digest & publishMode)',
     url: buildInfoBaseUrl,
     ok: true,
-    detail: `Matched ${observedBuildInfo.commitSha} (dirty=false, mode=${observedBuildInfo.publishMode}, attempts=${String(propagationAttempts)})`,
+    detail: `Matched sha=${observedBuildInfo.commitSha}, mode=${observedBuildInfo.publishMode}, dirty=false, sha256=${expectedBuildInfoSha256.slice(0, 12)}... (attempts=${String(propagationAttempts)})`,
   });
 
   // Helper to run an HTTP check safely
@@ -411,7 +446,11 @@ export async function runLiveSmokeTest(
   return {
     ok: allOk,
     expectedSha,
+    expectedBuildInfoSha256,
+    expectedPublishMode,
     observedSha,
+    observedBuildInfoSha256,
+    observedPublishMode,
     propagationAttempts,
     checks,
   };
@@ -419,8 +458,19 @@ export async function runLiveSmokeTest(
 
 async function main(): Promise<void> {
   const expectedSha = (process.env.EXPECTED_COMMIT_SHA ?? '').trim();
+  const expectedBuildInfoSha256 = (process.env.EXPECTED_BUILD_INFO_SHA256 ?? '').trim();
+  const expectedPublishModeRaw = (process.env.EXPECTED_PUBLISH_MODE ?? '').trim();
+
   if (!expectedSha) {
     throw new Error('[smoke] EXPECTED_COMMIT_SHA environment variable is required.');
+  }
+  if (!expectedBuildInfoSha256) {
+    throw new Error('[smoke] EXPECTED_BUILD_INFO_SHA256 environment variable is required.');
+  }
+  if (expectedPublishModeRaw !== 'auto' && expectedPublishModeRaw !== 'pinned') {
+    throw new Error(
+      `[smoke] EXPECTED_PUBLISH_MODE must be "auto" or "pinned", got "${expectedPublishModeRaw}".`,
+    );
   }
 
   const pageUrlRaw = process.env.DEPLOYED_PAGE_URL?.trim();
@@ -436,12 +486,14 @@ async function main(): Promise<void> {
   const retryDelayMs = Number(process.env.SMOKE_RETRY_DELAY_MS ?? '10000');
 
   console.log(
-    `[smoke] Starting post-deploy HTTP smoke test for ${site.editorUrl} (expected SHA: ${expectedSha}, maxAttempts: ${String(maxAttempts)}, retryDelayMs: ${String(retryDelayMs)})...`,
+    `[smoke] Starting post-deploy HTTP smoke test for ${site.editorUrl} (expected SHA: ${expectedSha}, mode: ${expectedPublishModeRaw}, buildInfoSha256: ${expectedBuildInfoSha256.slice(0, 12)}..., maxAttempts: ${String(maxAttempts)}, retryDelayMs: ${String(retryDelayMs)})...`,
   );
 
   const report = await runLiveSmokeTest({
     site,
     expectedSha,
+    expectedBuildInfoSha256,
+    expectedPublishMode: expectedPublishModeRaw,
     maxAttempts,
     retryDelayMs,
   });
@@ -452,8 +504,8 @@ async function main(): Promise<void> {
       : '### ⚠️ DEPLOYED — Post-Deploy Live HTTP Smoke Test FAILED (No Auto-Rollback)',
     '',
     `- **Deployed URL**: ${site.editorUrl}`,
-    `- **Expected Commit SHA**: \`${report.expectedSha}\``,
-    `- **Observed Commit SHA**: \`${report.observedSha ?? 'none'}\` (attempts: ${String(report.propagationAttempts)})`,
+    `- **Expected**: commitSha=\`${report.expectedSha}\`, publishMode=\`${report.expectedPublishMode}\`, buildInfoSha256=\`${report.expectedBuildInfoSha256}\``,
+    `- **Observed**: commitSha=\`${report.observedSha ?? 'none'}\`, publishMode=\`${report.observedPublishMode ?? 'none'}\`, buildInfoSha256=\`${report.observedBuildInfoSha256 ?? 'none'}\` (attempts: ${String(report.propagationAttempts)})`,
     '',
     '| Check | Status | Detail |',
     '| --- | --- | --- |',
@@ -482,7 +534,7 @@ async function main(): Promise<void> {
 
   if (!report.ok) {
     console.error(
-      `::error title=Post-deploy smoke test failed (site already deployed)::Live smoke test failed for ${site.editorUrl} (expected SHA ${expectedSha}). Automatic rollback is disabled; review logs and pin a known-good SHA if needed.`,
+      `::error title=Post-deploy smoke test failed (site already deployed)::Live smoke test failed for ${site.editorUrl} (expected SHA ${expectedSha}, mode ${expectedPublishModeRaw}, sha256 ${expectedBuildInfoSha256}). Automatic rollback is disabled; review logs and pin a known-good SHA if needed.`,
     );
     process.exit(1);
   }

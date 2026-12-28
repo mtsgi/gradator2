@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { inspectPagesArtifactTar, resolveDeployedRunArtifact } from '../lib/artifact-provenance.ts';
 import { evaluatePreDeployGate, type DeployEventName } from '../lib/deploy-policy.ts';
 import { parsePagesPublishConfig, PUBLISH_CONFIG_RELATIVE_PATH } from '../lib/publish-config.ts';
 
@@ -28,10 +29,15 @@ function resolveEventName(raw: string | undefined): DeployEventName {
   throw new Error(`[pre-deploy-gate] Unsupported eventName: "${String(raw)}"`);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const liveMasterDir = process.env.LIVE_MASTER_DIR;
   if (!liveMasterDir) {
     throw new Error('[pre-deploy-gate] LIVE_MASTER_DIR environment variable is required.');
+  }
+
+  const artifactDir = process.env.ARTIFACT_DIR;
+  if (!artifactDir) {
+    throw new Error('[pre-deploy-gate] ARTIFACT_DIR environment variable is required.');
   }
 
   const resolvedMasterDir = path.resolve(liveMasterDir);
@@ -57,18 +63,37 @@ function main(): void {
   const eventName = resolveEventName(process.env.GITHUB_EVENT_NAME);
   const plannedTargetSha = (process.env.PLANNED_TARGET_SHA ?? '').trim();
   const verifiedSha = (process.env.VERIFIED_SHA ?? '').trim();
-  const verifiedDirty = process.env.VERIFIED_DIRTY === 'true';
-  const artifactId = (process.env.ARTIFACT_ID ?? '').trim();
-  const buildInfoSha256 = (process.env.BUILD_INFO_SHA256 ?? '').trim();
+  const verifiedDirtyRaw = process.env.VERIFIED_DIRTY;
+  const verifiedPublishMode = process.env.VERIFIED_PUBLISH_MODE?.trim();
+  const expectedArtifactId = (process.env.ARTIFACT_ID ?? '').trim();
+  const expectedBuildInfoSha256 = (process.env.BUILD_INFO_SHA256 ?? '').trim();
+  const artifactName = (process.env.PAGES_ARTIFACT_NAME ?? 'github-pages').trim();
+
+  // 1. Verify actual workflow run artifact ID via GitHub Actions Runs Artifacts API
+  const actualRunArtifact = await resolveDeployedRunArtifact({
+    repository: (process.env.GITHUB_REPOSITORY ?? '').trim(),
+    runId: (process.env.GITHUB_RUN_ID ?? '').trim(),
+    artifactName,
+    token: (process.env.GITHUB_TOKEN ?? '').trim(),
+    apiBaseUrl: process.env.GITHUB_API_URL || undefined,
+  });
+
+  // 2. Inspect the actual downloaded artifact.tar (build-info.json raw SHA-256 + content + required files)
+  const artifactTarPath = path.join(path.resolve(artifactDir), 'artifact.tar');
+  const inspectedTar = inspectPagesArtifactTar(artifactTarPath);
 
   const decision = evaluatePreDeployGate({
     eventName,
     plannedPublishMode,
     plannedTargetSha,
     verifiedSha,
-    verifiedDirty,
-    artifactId,
-    buildInfoSha256,
+    verifiedDirtyRaw,
+    verifiedPublishMode,
+    expectedArtifactId,
+    actualArtifactId: actualRunArtifact.id,
+    expectedBuildInfoSha256,
+    actualBuildInfoSha256: inspectedTar.buildInfoSha256,
+    actualArtifactBuildInfo: inspectedTar.buildInfo,
     liveMasterConfig,
     liveMasterHeadSha,
   });
@@ -80,6 +105,8 @@ function main(): void {
     live_master_sha: liveMasterHeadSha,
     live_publish_mode: liveMasterConfig.mode,
     live_pinned_sha: liveMasterConfig.pinnedSha ?? '',
+    verified_artifact_id: actualRunArtifact.id,
+    verified_build_info_sha256: inspectedTar.buildInfoSha256,
   });
 
   const badge =
@@ -91,12 +118,13 @@ function main(): void {
 
   writeSummary(
     [
-      '### Pre-Deploy Freshness & Provenance Gate',
+      '### Pre-Deploy Freshness & Artifact Provenance Gate',
       '',
       `- **Status**: ${badge}`,
       `- **Event**: \`${eventName}\``,
       `- **Planned**: mode=\`${plannedPublishMode}\`, targetSha=\`${plannedTargetSha}\``,
-      `- **Verified Artifact**: sha=\`${verifiedSha}\`, dirty=\`${String(verifiedDirty)}\`, artifactId=\`${artifactId}\`, buildInfoSha256=\`${buildInfoSha256}\``,
+      `- **CI-Recorded Metadata**: sha=\`${verifiedSha}\`, dirty=\`${String(verifiedDirtyRaw ?? '<missing>')}\`, mode=\`${String(verifiedPublishMode ?? '<missing>')}\`, artifactId=\`${expectedArtifactId}\`, buildInfoSha256=\`${expectedBuildInfoSha256}\``,
+      `- **Actual Deployable Artifact (\`${artifactName}\`)**: artifactId=\`${actualRunArtifact.id}\`, buildInfoSha256=\`${inspectedTar.buildInfoSha256}\`, commitSha=\`${inspectedTar.buildInfo.commitSha}\`, dirty=\`${String(inspectedTar.buildInfo.dirty)}\`, mode=\`${inspectedTar.buildInfo.publishMode}\`, tarEntries=\`${String(inspectedTar.entryCount)}\``,
       `- **Live \`origin/master\`**: head=\`${liveMasterHeadSha}\`, mode=\`${liveMasterConfig.mode}\`, pinnedSha=\`${liveMasterConfig.pinnedSha ?? 'null'}\``,
       `- **Reason**: ${decision.reason}`,
       '',
@@ -116,4 +144,4 @@ function main(): void {
   console.log(`[pre-deploy-gate] ${decision.reason}`);
 }
 
-main();
+await main();

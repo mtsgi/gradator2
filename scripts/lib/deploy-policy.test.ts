@@ -3,12 +3,15 @@ import {
   classifyTargetRefInput,
   evaluateDeployPlan,
   evaluatePreDeployGate,
+  type PreDeployGateInput,
 } from './deploy-policy.ts';
 import type { PagesPublishConfig } from './publish-config.ts';
 
 const SHA_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SHA_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const SHA_C = 'cccccccccccccccccccccccccccccccccccccccc';
+const DIGEST_A = '1111111111111111111111111111111111111111111111111111111111111111';
+const DIGEST_B = '2222222222222222222222222222222222222222222222222222222222222222';
 
 const AUTO_CONFIG: PagesPublishConfig = { version: 1, mode: 'auto', pinnedSha: null };
 const PINNED_A_CONFIG: PagesPublishConfig = { version: 1, mode: 'pinned', pinnedSha: SHA_A };
@@ -78,6 +81,22 @@ describe('evaluateDeployPlan', () => {
     });
     expect(badPinnedPr.allowed).toBe(false);
     expect(badPinnedPr.reason).toMatch(/#20/i);
+
+    const unmergedPinnedPr = evaluateDeployPlan({
+      eventName: 'pull_request',
+      gitRef: 'refs/pull/44/merge',
+      headSha: SHA_B,
+      masterHeadSha: SHA_A,
+      masterConfig: PINNED_B_CONFIG,
+      targetRefInput: '',
+      resolvedTargetSha: SHA_B,
+      isTargetAncestorOfMaster: false,
+      hasIntegratedContract: true,
+      isPinnedShaAncestorOfMaster: false,
+      pinnedShaHasIntegratedContract: true,
+    });
+    expect(unmergedPinnedPr.allowed).toBe(false);
+    expect(unmergedPinnedPr.reason).toMatch(/reachable/i);
   });
 
   it('publishes master push in auto mode and keeps CI-only on master push in pinned mode', () => {
@@ -116,7 +135,6 @@ describe('evaluateDeployPlan', () => {
   });
 
   it('enforces trusted master, ancestry, #20 contract, and Auto/Pinned alignment on workflow_dispatch', () => {
-    // Non-master dispatch rejected
     const nonMaster = evaluateDeployPlan({
       eventName: 'workflow_dispatch',
       gitRef: 'refs/heads/feat/untrusted',
@@ -130,7 +148,6 @@ describe('evaluateDeployPlan', () => {
     });
     expect(nonMaster.allowed).toBe(false);
 
-    // Unreachable / fork commit rejected
     const unreachable = evaluateDeployPlan({
       eventName: 'workflow_dispatch',
       gitRef: 'refs/heads/master',
@@ -145,7 +162,6 @@ describe('evaluateDeployPlan', () => {
     expect(unreachable.allowed).toBe(false);
     expect(unreachable.reason).toMatch(/reachable/i);
 
-    // Pre-#20 commit rejected cleanly without mixing commits
     const pre20 = evaluateDeployPlan({
       eventName: 'workflow_dispatch',
       gitRef: 'refs/heads/master',
@@ -160,7 +176,6 @@ describe('evaluateDeployPlan', () => {
     expect(pre20.allowed).toBe(false);
     expect(pre20.reason).toMatch(/predates Issue #20/i);
 
-    // Past SHA rejected in auto mode (must pin first)
     const pastInAuto = evaluateDeployPlan({
       eventName: 'workflow_dispatch',
       gitRef: 'refs/heads/master',
@@ -175,7 +190,6 @@ describe('evaluateDeployPlan', () => {
     expect(pastInAuto.allowed).toBe(false);
     expect(pastInAuto.reason).toMatch(/pinned/i);
 
-    // Mismatched SHA rejected in pinned mode
     const mismatchPinned = evaluateDeployPlan({
       eventName: 'workflow_dispatch',
       gitRef: 'refs/heads/master',
@@ -190,7 +204,6 @@ describe('evaluateDeployPlan', () => {
     expect(mismatchPinned.allowed).toBe(false);
     expect(mismatchPinned.reason).toMatch(/does not match/i);
 
-    // Matching pinned SHA succeeds
     const validPinned = evaluateDeployPlan({
       eventName: 'workflow_dispatch',
       gitRef: 'refs/heads/master',
@@ -210,20 +223,29 @@ describe('evaluateDeployPlan', () => {
   });
 });
 
-describe('evaluatePreDeployGate (concurrency, order reversal, pin/repin/resume races)', () => {
-  const baseGate = {
-    eventName: 'push' as const,
-    plannedPublishMode: 'auto' as const,
+describe('evaluatePreDeployGate (provenance, strict dirty, concurrency, pin/repin/resume)', () => {
+  const baseGate: PreDeployGateInput = {
+    eventName: 'push',
+    plannedPublishMode: 'auto',
     plannedTargetSha: SHA_A,
     verifiedSha: SHA_A,
-    verifiedDirty: false,
-    artifactId: '12345',
-    buildInfoSha256: 'deadbeef',
+    verifiedDirtyRaw: 'false',
+    verifiedPublishMode: 'auto',
+    expectedArtifactId: '12345',
+    actualArtifactId: '12345',
+    expectedBuildInfoSha256: DIGEST_A,
+    actualBuildInfoSha256: DIGEST_A,
+    actualArtifactBuildInfo: {
+      commitSha: SHA_A,
+      dirty: false,
+      publishMode: 'auto',
+      npmPublished: false,
+    },
     liveMasterConfig: AUTO_CONFIG,
     liveMasterHeadSha: SHA_A,
   };
 
-  it('approves deployment when planned, verified, and live master state all align cleanly', () => {
+  it('approves deployment when planned, CI-recorded, actual artifact, and live master state all align cleanly', () => {
     const res = evaluatePreDeployGate(baseGate);
     expect(res.action).toBe('deploy');
   });
@@ -254,6 +276,8 @@ describe('evaluatePreDeployGate (concurrency, order reversal, pin/repin/resume r
       ...baseGate,
       eventName: 'workflow_dispatch',
       plannedPublishMode: 'pinned',
+      verifiedPublishMode: 'pinned',
+      actualArtifactBuildInfo: { ...baseGate.actualArtifactBuildInfo, publishMode: 'pinned' },
       plannedTargetSha: SHA_A,
       verifiedSha: SHA_A,
       liveMasterConfig: PINNED_B_CONFIG,
@@ -268,6 +292,8 @@ describe('evaluatePreDeployGate (concurrency, order reversal, pin/repin/resume r
       ...baseGate,
       eventName: 'workflow_dispatch',
       plannedPublishMode: 'pinned',
+      verifiedPublishMode: 'pinned',
+      actualArtifactBuildInfo: { ...baseGate.actualArtifactBuildInfo, publishMode: 'pinned' },
       plannedTargetSha: SHA_A,
       verifiedSha: SHA_A,
       liveMasterConfig: AUTO_CONFIG,
@@ -277,25 +303,74 @@ describe('evaluatePreDeployGate (concurrency, order reversal, pin/repin/resume r
     expect(res.reason).toMatch(/changed from "pinned" to "auto"/i);
   });
 
-  it('rejects dirty artifacts or artifact SHA provenance mismatches', () => {
+  it('rejects missing, empty, true, or invalid VERIFIED_DIRTY values strictly', () => {
+    for (const badDirty of [undefined, '', 'true', 'FALSE', '0', 'no']) {
+      const res = evaluatePreDeployGate({
+        ...baseGate,
+        verifiedDirtyRaw: badDirty,
+      });
+      expect(res.action, `Expected fail for VERIFIED_DIRTY=${JSON.stringify(badDirty)}`).toBe(
+        'fail',
+      );
+    }
+  });
+
+  it('rejects artifact ID mismatches, build-info.json SHA-256 mismatches, and tampered artifact contents', () => {
     expect(
       evaluatePreDeployGate({
         ...baseGate,
-        verifiedDirty: true,
+        actualArtifactId: '99999',
+      }),
+    ).toMatchObject({ action: 'fail', reason: expect.stringMatching(/Artifact ID mismatch/i) });
+
+    expect(
+      evaluatePreDeployGate({
+        ...baseGate,
+        expectedArtifactId: '',
       }).action,
     ).toBe('fail');
 
     expect(
       evaluatePreDeployGate({
         ...baseGate,
-        verifiedSha: SHA_B,
+        actualBuildInfoSha256: DIGEST_B,
+      }),
+    ).toMatchObject({ action: 'fail', reason: expect.stringMatching(/SHA-256 mismatch/i) });
+
+    expect(
+      evaluatePreDeployGate({
+        ...baseGate,
+        actualArtifactBuildInfo: {
+          ...baseGate.actualArtifactBuildInfo,
+          dirty: true,
+        },
       }).action,
     ).toBe('fail');
 
     expect(
       evaluatePreDeployGate({
         ...baseGate,
-        artifactId: '',
+        actualArtifactBuildInfo: {
+          ...baseGate.actualArtifactBuildInfo,
+          commitSha: SHA_B,
+        },
+      }).action,
+    ).toBe('fail');
+
+    expect(
+      evaluatePreDeployGate({
+        ...baseGate,
+        actualArtifactBuildInfo: {
+          ...baseGate.actualArtifactBuildInfo,
+          publishMode: 'pinned',
+        },
+      }).action,
+    ).toBe('fail');
+
+    expect(
+      evaluatePreDeployGate({
+        ...baseGate,
+        verifiedPublishMode: 'pinned',
       }).action,
     ).toBe('fail');
   });

@@ -1,4 +1,9 @@
-import type { BuildPublishMode } from './build-info-types.ts';
+import {
+  ARTIFACT_ID_PATTERN,
+  parseStrictVerifiedDirty,
+  SHA256_HEX_PATTERN,
+} from './artifact-provenance.ts';
+import type { BuildPublishMode, GradatorBuildInfo } from './build-info-types.ts';
 import { isFullCommitSha, type PagesPublishConfig } from './publish-config.ts';
 
 export type DeployEventName = 'pull_request' | 'push' | 'workflow_dispatch';
@@ -32,9 +37,16 @@ export interface PreDeployGateInput {
   readonly plannedPublishMode: 'auto' | 'pinned';
   readonly plannedTargetSha: string;
   readonly verifiedSha: string;
-  readonly verifiedDirty: boolean;
-  readonly artifactId: string;
-  readonly buildInfoSha256: string;
+  readonly verifiedDirtyRaw: string | undefined;
+  readonly verifiedPublishMode: string | undefined;
+  readonly expectedArtifactId: string;
+  readonly actualArtifactId: string;
+  readonly expectedBuildInfoSha256: string;
+  readonly actualBuildInfoSha256: string;
+  readonly actualArtifactBuildInfo: Pick<
+    GradatorBuildInfo,
+    'commitSha' | 'dirty' | 'publishMode' | 'npmPublished'
+  >;
   readonly liveMasterConfig: PagesPublishConfig;
   readonly liveMasterHeadSha: string;
 }
@@ -360,17 +372,88 @@ export function evaluatePreDeployGate(input: PreDeployGateInput): PreDeployGateD
     };
   }
 
-  if (input.verifiedDirty) {
+  const dirtyCheck = parseStrictVerifiedDirty(input.verifiedDirtyRaw);
+  if (!dirtyCheck.ok) {
     return {
       action: 'fail',
-      reason: `Refusing to deploy dirty build artifact for ${input.verifiedSha} (build-info.json reported dirty=true).`,
+      reason: dirtyCheck.reason,
     };
   }
 
-  if (input.artifactId.trim() === '' || input.buildInfoSha256.trim() === '') {
+  if (input.verifiedPublishMode !== input.plannedPublishMode) {
     return {
       action: 'fail',
-      reason: 'Missing verified Pages artifact metadata (artifactId or buildInfoSha256).',
+      reason: `Artifact publishMode metadata mismatch: verifiedPublishMode="${String(input.verifiedPublishMode)}" !== plannedPublishMode="${input.plannedPublishMode}".`,
+    };
+  }
+
+  if (!ARTIFACT_ID_PATTERN.test(input.expectedArtifactId)) {
+    return {
+      action: 'fail',
+      reason: `Missing or invalid CI-recorded artifact ID: "${input.expectedArtifactId}".`,
+    };
+  }
+
+  if (!ARTIFACT_ID_PATTERN.test(input.actualArtifactId)) {
+    return {
+      action: 'fail',
+      reason: `Missing or invalid deployed run artifact ID: "${input.actualArtifactId}".`,
+    };
+  }
+
+  if (input.actualArtifactId !== input.expectedArtifactId) {
+    return {
+      action: 'fail',
+      reason: `Artifact ID mismatch: actual deployable artifact (${input.actualArtifactId}) !== CI-recorded artifact (${input.expectedArtifactId}).`,
+    };
+  }
+
+  if (!SHA256_HEX_PATTERN.test(input.expectedBuildInfoSha256)) {
+    return {
+      action: 'fail',
+      reason: `Missing or invalid CI-recorded build-info.json SHA-256 digest: "${input.expectedBuildInfoSha256}".`,
+    };
+  }
+
+  if (!SHA256_HEX_PATTERN.test(input.actualBuildInfoSha256)) {
+    return {
+      action: 'fail',
+      reason: `Missing or invalid actual artifact build-info.json SHA-256 digest: "${input.actualBuildInfoSha256}".`,
+    };
+  }
+
+  if (input.actualBuildInfoSha256 !== input.expectedBuildInfoSha256) {
+    return {
+      action: 'fail',
+      reason: `build-info.json SHA-256 mismatch: actual artifact digest (${input.actualBuildInfoSha256}) !== CI-recorded digest (${input.expectedBuildInfoSha256}).`,
+    };
+  }
+
+  if (input.actualArtifactBuildInfo.commitSha !== input.plannedTargetSha) {
+    return {
+      action: 'fail',
+      reason: `Actual artifact build-info.json commitSha (${input.actualArtifactBuildInfo.commitSha}) !== plannedTargetSha (${input.plannedTargetSha}).`,
+    };
+  }
+
+  if (input.actualArtifactBuildInfo.dirty !== false) {
+    return {
+      action: 'fail',
+      reason: `Actual artifact build-info.json reports dirty=${String(input.actualArtifactBuildInfo.dirty)}. Refusing to deploy.`,
+    };
+  }
+
+  if (input.actualArtifactBuildInfo.publishMode !== input.plannedPublishMode) {
+    return {
+      action: 'fail',
+      reason: `Actual artifact build-info.json publishMode (${input.actualArtifactBuildInfo.publishMode}) !== plannedPublishMode (${input.plannedPublishMode}).`,
+    };
+  }
+
+  if (input.actualArtifactBuildInfo.npmPublished !== false) {
+    return {
+      action: 'fail',
+      reason: 'Actual artifact build-info.json has unexpected npmPublished !== false.',
     };
   }
 
@@ -399,7 +482,7 @@ export function evaluatePreDeployGate(input: PreDeployGateInput): PreDeployGateD
 
     return {
       action: 'deploy',
-      reason: `Pre-deploy gate passed: live master remains pinned to ${input.plannedTargetSha} with clean verified artifact ${input.artifactId}.`,
+      reason: `Pre-deploy gate passed: live master remains pinned to ${input.plannedTargetSha} with verified artifact ${input.actualArtifactId} (build-info sha256 ${input.actualBuildInfoSha256.slice(0, 12)}...).`,
     };
   }
 
@@ -420,6 +503,6 @@ export function evaluatePreDeployGate(input: PreDeployGateInput): PreDeployGateD
 
   return {
     action: 'deploy',
-    reason: `Pre-deploy gate passed: live master is in auto mode at ${input.plannedTargetSha} with clean verified artifact ${input.artifactId}.`,
+    reason: `Pre-deploy gate passed: live master is in auto mode at ${input.plannedTargetSha} with verified artifact ${input.actualArtifactId} (build-info sha256 ${input.actualBuildInfoSha256.slice(0, 12)}...).`,
   };
 }
